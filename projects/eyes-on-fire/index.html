@@ -1,0 +1,972 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Eyes on Fire | Orbital Wildfire Intelligence</title>
+  <meta name="description" content="Evidence-first satellite wildfire intelligence on a live 3D Earth. MODIS and VIIRS detections, ERA5 historical weather, Canadian Fire Weather Index, Fire Stories, and Science Lab." />
+  <meta name="theme-color" content="#060910" />
+  <link rel="icon" type="image/svg+xml" href="app/assets/branding/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #060910;
+      --bg-soft: #0a101d;
+      --surface: rgba(13, 20, 34, 0.78);
+      --surface-solid: #0d1422;
+      --ink: #f1f5f9;
+      --muted: #94a3b8;
+      --dim: #64748b;
+      --ember: #f97316;
+      --amber: #fbbf24;
+      --cyan: #38bdf8;
+      --mint: #34d399;
+      --line: rgba(148, 163, 184, 0.14);
+      --line-hi: rgba(249, 115, 22, 0.42);
+      --serif: "Instrument Serif", Georgia, serif;
+      --sans: "Manrope", system-ui, -apple-system, sans-serif;
+      --mono: "JetBrains Mono", ui-monospace, monospace;
+      --max: 1120px;
+      --radius: 20px;
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--sans);
+      line-height: 1.55;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: inherit; text-decoration: none; }
+    button { font-family: inherit; cursor: pointer; }
+
+    /* Ambient orbital backdrop */
+    .cosmos {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background:
+        radial-gradient(60vw 60vw at 82% 14%, rgba(249, 115, 22, 0.14), transparent 62%),
+        radial-gradient(50vw 50vw at 14% 22%, rgba(56, 189, 248, 0.10), transparent 60%),
+        radial-gradient(45vw 45vw at 50% 92%, rgba(251, 191, 36, 0.06), transparent 65%),
+        var(--bg);
+    }
+    .grid-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      background-image:
+        linear-gradient(rgba(148, 163, 184, 0.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(148, 163, 184, 0.04) 1px, transparent 1px);
+      background-size: 64px 64px;
+      mask-image: radial-gradient(ellipse 85% 65% at 50% 25%, #000 30%, transparent 80%);
+    }
+
+    .wrap {
+      max-width: var(--max);
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Top Game HUD Bar */
+    .hud-nav {
+      position: fixed;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(calc(100% - 28px), var(--max));
+      z-index: 100;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 10px 14px;
+      border-radius: 999px;
+      background: rgba(8, 13, 24, 0.82);
+      border: 1px solid var(--line);
+      backdrop-filter: blur(14px);
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+    }
+
+    .hud-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .back-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      border: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.02);
+      transition: color 0.2s, border-color 0.2s;
+    }
+    .back-pill:hover {
+      color: var(--ink);
+      border-color: rgba(148, 163, 184, 0.35);
+    }
+
+    .brand-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13.5px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    .brand-tag img {
+      width: 24px;
+      height: 24px;
+      display: block;
+    }
+
+    .hud-links {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .hud-links a {
+      transition: color 0.2s;
+    }
+    .hud-links a:hover {
+      color: var(--ink);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 12px 20px;
+      border-radius: 12px;
+      font-size: 14px;
+      font-weight: 600;
+      border: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.03);
+      color: var(--ink);
+      transition: transform 0.2s, border-color 0.2s, box-shadow 0.2s, background 0.2s;
+    }
+    .btn:hover {
+      transform: translateY(-1px);
+      border-color: rgba(148, 163, 184, 0.35);
+      background: rgba(255, 255, 255, 0.06);
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, #fb923c, #f97316);
+      color: #090c14;
+      border: none;
+      box-shadow: 0 10px 30px rgba(249, 115, 22, 0.32);
+    }
+    .btn-primary:hover {
+      background: linear-gradient(135deg, #fdba74, #fb923c);
+      box-shadow: 0 14px 38px rgba(249, 115, 22, 0.45);
+      transform: translateY(-2px);
+    }
+    .btn-sm {
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 12.5px;
+    }
+
+    /* Chapter 1: Title Screen Hero */
+    .hero {
+      min-height: 100svh;
+      display: flex;
+      align-items: center;
+      padding: 112px 0 64px;
+    }
+    .hero-grid {
+      display: grid;
+      grid-template-columns: 0.95fr 1.05fr;
+      gap: 44px;
+      align-items: center;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--amber);
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: rgba(249, 115, 22, 0.10);
+      border: 1px solid rgba(249, 115, 22, 0.28);
+    }
+    .pulse-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--ember);
+      box-shadow: 0 0 10px var(--ember);
+      animation: pulse 2.2s infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.85); }
+    }
+
+    h1 {
+      margin: 18px 0 16px;
+      font-size: clamp(44px, 5.6vw, 72px);
+      font-weight: 600;
+      line-height: 0.98;
+      letter-spacing: -0.03em;
+    }
+    h1 em {
+      font-family: var(--serif);
+      font-style: italic;
+      font-weight: 400;
+      color: var(--amber);
+      letter-spacing: -0.01em;
+    }
+
+    .lead {
+      margin: 0 0 28px;
+      font-size: 16.5px;
+      color: var(--muted);
+      max-width: 480px;
+    }
+
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+    }
+
+    .stat-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 26px;
+    }
+    .stat-chip {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+      padding: 6px 11px;
+      border-radius: 8px;
+      background: rgba(15, 23, 42, 0.65);
+      border: 1px solid var(--line);
+    }
+    .stat-chip b {
+      color: var(--cyan);
+      font-weight: 600;
+    }
+
+    /* Interactive Game-Viewport Preview Frame */
+    .stage-frame {
+      position: relative;
+      border-radius: 22px;
+      overflow: hidden;
+      background: #04070e;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      box-shadow: 0 28px 70px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(249, 115, 22, 0.12) inset;
+      aspect-ratio: 16 / 11;
+    }
+    .stage-topbar {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      z-index: 6;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      pointer-events: none;
+    }
+    .stage-badge {
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: rgba(6, 9, 16, 0.78);
+      border: 1px solid var(--line);
+      color: var(--ink);
+      backdrop-filter: blur(8px);
+    }
+    .stage-badge.live {
+      color: var(--mint);
+      border-color: rgba(52, 211, 153, 0.35);
+    }
+    .stage-frame iframe {
+      width: 100%;
+      height: 100%;
+      border: 0;
+      display: block;
+      background: #04070e;
+    }
+    .stage-shield {
+      position: absolute;
+      inset: 0;
+      z-index: 5;
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      padding: 18px;
+      background: linear-gradient(180deg, transparent 58%, rgba(6, 9, 16, 0.88) 100%);
+      transition: opacity 0.25s;
+    }
+    .stage-shield.unlocked {
+      opacity: 0;
+      pointer-events: none;
+    }
+    .stage-shield-actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    /* Section spacing (clean, calm cadence) */
+    section.chapter {
+      padding: 84px 0;
+    }
+    .chapter-head {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 20px;
+      margin-bottom: 32px;
+      flex-wrap: wrap;
+    }
+    .chapter-kicker {
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--cyan);
+      margin-bottom: 8px;
+    }
+    h2 {
+      margin: 0;
+      font-size: clamp(28px, 3.4vw, 42px);
+      font-weight: 600;
+      letter-spacing: -0.025em;
+      line-height: 1.08;
+    }
+    .chapter-sub {
+      margin: 0;
+      color: var(--muted);
+      font-size: 15px;
+      max-width: 460px;
+    }
+
+    /* Chapter 2: Evidence-First 3-Card Strip */
+    .rule-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 18px;
+    }
+    .rule-card {
+      padding: 24px;
+      border-radius: var(--radius);
+      background: var(--surface);
+      border: 1px solid var(--line);
+      transition: border-color 0.2s, transform 0.2s;
+    }
+    .rule-card:hover {
+      border-color: var(--line-hi);
+      transform: translateY(-2px);
+    }
+    .rule-num {
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.12em;
+      color: var(--amber);
+      margin-bottom: 12px;
+    }
+    .rule-card h3 {
+      margin: 0 0 8px;
+      font-size: 19px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+    }
+    .rule-card p {
+      margin: 0 0 14px;
+      font-size: 14px;
+      color: var(--muted);
+    }
+    .rule-tag {
+      display: inline-block;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      padding: 4px 9px;
+      border-radius: 6px;
+      background: rgba(56, 189, 248, 0.10);
+      color: var(--cyan);
+      border: 1px solid rgba(56, 189, 248, 0.22);
+    }
+    .rule-tag.warn {
+      background: rgba(249, 115, 22, 0.10);
+      color: var(--amber);
+      border-color: rgba(249, 115, 22, 0.26);
+    }
+
+    /* Chapter 3: Game-Style Mission Systems Console */
+    .console-shell {
+      border-radius: 24px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      overflow: hidden;
+    }
+    .console-tabs {
+      display: flex;
+      gap: 8px;
+      padding: 14px;
+      border-bottom: 1px solid var(--line);
+      background: rgba(6, 9, 16, 0.55);
+      overflow-x: auto;
+    }
+    .sys-tab {
+      flex: 1;
+      min-width: 155px;
+      padding: 11px 14px;
+      border-radius: 12px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 600;
+      text-align: left;
+      transition: background 0.2s, color 0.2s, border-color 0.2s;
+    }
+    .sys-tab span {
+      display: block;
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--dim);
+      margin-bottom: 2px;
+    }
+    .sys-tab:hover {
+      color: var(--ink);
+      background: rgba(255, 255, 255, 0.03);
+    }
+    .sys-tab.active {
+      color: var(--ink);
+      background: rgba(249, 115, 22, 0.12);
+      border-color: rgba(249, 115, 22, 0.40);
+    }
+    .sys-tab.active span {
+      color: var(--amber);
+    }
+
+    .console-body {
+      display: grid;
+      grid-template-columns: 1.05fr 0.95fr;
+      gap: 28px;
+      padding: 30px;
+      align-items: center;
+    }
+    .sys-panel { display: none; }
+    .sys-panel.active { display: contents; }
+
+    .sys-copy h3 {
+      margin: 0 0 10px;
+      font-size: 26px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+    .sys-copy p {
+      margin: 0 0 20px;
+      color: var(--muted);
+      font-size: 15px;
+    }
+    .sys-metrics {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+    .sys-metric {
+      padding: 12px;
+      border-radius: 12px;
+      background: rgba(6, 9, 16, 0.65);
+      border: 1px solid var(--line);
+    }
+    .sys-metric b {
+      display: block;
+      font-size: 15px;
+      color: var(--ink);
+      margin-bottom: 2px;
+    }
+    .sys-metric span {
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--dim);
+      text-transform: uppercase;
+    }
+
+    .sys-visual {
+      padding: 22px;
+      border-radius: 16px;
+      background: linear-gradient(155deg, rgba(15, 23, 42, 0.92), rgba(6, 9, 16, 0.95));
+      border: 1px solid var(--line);
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .sys-visual-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 12px;
+      margin-bottom: 14px;
+      border-bottom: 1px solid var(--line);
+      color: var(--cyan);
+      font-size: 11px;
+    }
+    .sys-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .sys-list li {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 9px 11px;
+      border-radius: 9px;
+      background: rgba(255, 255, 255, 0.025);
+      border: 1px solid rgba(148, 163, 184, 0.08);
+    }
+    .sys-list strong {
+      color: var(--ink);
+      font-weight: 500;
+    }
+    .sys-list em {
+      font-style: normal;
+      color: var(--amber);
+    }
+
+    /* Chapter 4: Compact Audit Strip */
+    .audit-strip {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+    }
+    .audit-pill {
+      padding: 20px;
+      border-radius: 16px;
+      background: rgba(10, 16, 29, 0.72);
+      border: 1px solid var(--line);
+    }
+    .audit-code {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--mint);
+      margin-bottom: 8px;
+    }
+    .audit-pill b {
+      display: block;
+      font-size: 15.5px;
+      margin-bottom: 6px;
+    }
+    .audit-pill span {
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+
+    /* Chapter 5: Launch Deck & Credits */
+    .launch-deck {
+      padding: 40px;
+      border-radius: 26px;
+      background: linear-gradient(145deg, rgba(249, 115, 22, 0.14), rgba(13, 20, 34, 0.94) 55%);
+      border: 1px solid rgba(249, 115, 22, 0.32);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 28px;
+      flex-wrap: wrap;
+    }
+    .launch-deck h2 {
+      font-size: clamp(26px, 3.2vw, 38px);
+      margin-bottom: 8px;
+    }
+    .launch-deck p {
+      margin: 0;
+      color: var(--muted);
+      max-width: 520px;
+      font-size: 15px;
+    }
+
+    .footer-meta {
+      margin-top: 28px;
+      padding: 24px 0 56px;
+      border-top: 1px solid var(--line);
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 24px;
+      flex-wrap: wrap;
+      font-size: 13px;
+      color: var(--dim);
+    }
+    .tech-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .tech-chips span {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--line);
+      color: var(--muted);
+    }
+
+    @media (max-width: 920px) {
+      .hud-links { display: none; }
+      .hero-grid, .console-body { grid-template-columns: 1fr; }
+      .rule-grid, .audit-strip { grid-template-columns: 1fr; }
+      .sys-metrics { grid-template-columns: 1fr; }
+      .launch-deck { padding: 28px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="cosmos" aria-hidden="true"></div>
+  <div class="grid-overlay" aria-hidden="true"></div>
+
+  <!-- Minimal Game HUD Bar -->
+  <header class="hud-nav">
+    <div class="hud-left">
+      <a class="back-pill" href="../../">← GraffGrid</a>
+      <span class="brand-tag">
+        <img src="app/assets/branding/favicon.svg" alt="Eyes on Fire mark" />
+        Eyes on Fire
+      </span>
+    </div>
+
+    <nav class="hud-links" aria-label="Story chapters">
+      <a href="#evidence">Evidence Rule</a>
+      <a href="#systems">Systems</a>
+      <a href="#integrity">Auditability</a>
+      <a href="#launch">Launch</a>
+    </nav>
+
+    <a class="btn btn-primary btn-sm" href="app/">▶ Launch Live</a>
+  </header>
+
+  <main>
+    <!-- Chapter 1: Title Screen Hero -->
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div>
+          <div class="eyebrow">
+            <span class="pulse-dot"></span>
+            NASA Space Apps 2026 · Earth Intelligence
+          </div>
+          <h1>Satellite fire data, <em>without the guesswork.</em></h1>
+          <p class="lead">
+            An evidence-first 3D orbital observatory uniting NASA FIRMS hotspots, atmospheric weather, Canadian Fire Weather Index, and verified Fire Stories in one interactive console.
+          </p>
+          <div class="cta-row">
+            <a class="btn btn-primary" href="app/">▶ Launch Observatory</a>
+            <a class="btn" href="https://drive.google.com/file/d/1wivK3FZTJVgLb8dTxsin0K3fx4SLzQwk/view?usp=sharing" target="_blank" rel="noopener noreferrer">Watch 30s Briefing ↗</a>
+          </div>
+          <div class="stat-chips">
+            <span class="stat-chip"><b>4</b> Active Sensors (MODIS + VIIRS)</span>
+            <span class="stat-chip"><b>2015-2026</b> Time Travel</span>
+            <span class="stat-chip"><b>Static-First</b> Zero Cold Start</span>
+          </div>
+        </div>
+
+        <div class="stage-frame" id="livePreviewFrame">
+          <div class="stage-topbar">
+            <span class="stage-badge live">● LIVE 3D ENGINE</span>
+            <span class="stage-badge">NASA FIRMS + ERA5</span>
+          </div>
+          <iframe src="app/" title="Eyes on Fire Live 3D Observatory Preview" loading="lazy"></iframe>
+          <div class="stage-shield" id="previewShield">
+            <div class="stage-shield-actions">
+              <button type="button" class="btn btn-sm" id="unlockPreviewBtn">Interact Here</button>
+              <a class="btn btn-primary btn-sm" href="app/">Full Screen ↗</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Chapter 2: Evidence-First Core Rule -->
+    <section class="chapter" id="evidence">
+      <div class="wrap">
+        <div class="chapter-head">
+          <div>
+            <div class="chapter-kicker">01 · Core Innovation</div>
+            <h2>Three signals. Never confused.</h2>
+          </div>
+          <p class="chapter-sub">
+            Most fire dashboards blur satellite detections with predictions. Eyes on Fire keeps every signal visibly distinct.
+          </p>
+        </div>
+
+        <div class="rule-grid">
+          <article class="rule-card">
+            <div class="rule-num">SIGNAL 01</div>
+            <h3>Satellite Detections</h3>
+            <p>Observed thermal anomalies captured by MODIS (Terra, Aqua) and VIIRS (NOAA-20, NOAA-21) with Fire Radiative Power.</p>
+            <span class="rule-tag">OBSERVED EVIDENCE</span>
+          </article>
+
+          <article class="rule-card">
+            <div class="rule-num">SIGNAL 02</div>
+            <h3>Atmospheric State</h3>
+            <p>10m wind vectors, surface temperature, vapor pressure deficit, soil moisture, and CAPE lightning risk via Open-Meteo and ERA5.</p>
+            <span class="rule-tag">ENVIRONMENTAL CONTEXT</span>
+          </article>
+
+          <article class="rule-card">
+            <div class="rule-num">SIGNAL 03</div>
+            <h3>Fire Danger Index</h3>
+            <p>Canadian Fire Weather Index (FWI) quantifies weather-driven burning danger without falsely claiming ignition probability.</p>
+            <span class="rule-tag warn">NOT IGNITION PREDICTION</span>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Chapter 3: Mission Systems (Game-Style Tab Console) -->
+    <section class="chapter" id="systems">
+      <div class="wrap">
+        <div class="chapter-head">
+          <div>
+            <div class="chapter-kicker">02 · Mission Systems</div>
+            <h2>Built like an instrument, not a slide deck.</h2>
+          </div>
+          <p class="chapter-sub">
+            Select a module to inspect how the live observatory connects orbital data, weather layers, and historical memory.
+          </p>
+        </div>
+
+        <div class="console-shell">
+          <div class="console-tabs" role="tablist" aria-label="Mission systems">
+            <button type="button" class="sys-tab active" role="tab" aria-selected="true" data-tab="globe">
+              <span>MODULE 01</span>3D Globe &amp; Night IR
+            </button>
+            <button type="button" class="sys-tab" role="tab" aria-selected="false" data-tab="time">
+              <span>MODULE 02</span>Time Travel &amp; ERA5
+            </button>
+            <button type="button" class="sys-tab" role="tab" aria-selected="false" data-tab="stories">
+              <span>MODULE 03</span>Fire Stories Archive
+            </button>
+            <button type="button" class="sys-tab" role="tab" aria-selected="false" data-tab="lab">
+              <span>MODULE 04</span>Science Lab &amp; AMFI
+            </button>
+          </div>
+
+          <div class="console-body">
+            <!-- Tab 1 -->
+            <div class="sys-panel active" data-panel="globe">
+              <div class="sys-copy">
+                <h3>Real-Time 3D Earth &amp; Thermal Shaders</h3>
+                <p>Switch seamlessly between Visible Earth from orbit and Cobalt Night Infrared to isolate active thermal clusters, orbital ground tracks, and regional hotspots.</p>
+                <div class="sys-metrics">
+                  <div class="sys-metric"><b>60 FPS</b><span>Canvas + WebGL</span></div>
+                  <div class="sys-metric"><b>3D / 2D</b><span>Dual Projection</span></div>
+                  <div class="sys-metric"><b>Click Pin</b><span>Recon Pop-up</span></div>
+                </div>
+              </div>
+              <div class="sys-visual">
+                <div class="sys-visual-head"><span>ACTIVE CONSTELLATION</span><span>ONLINE</span></div>
+                <ul class="sys-list">
+                  <li><strong>MODIS Terra &amp; Aqua</strong><em>1 km thermal</em></li>
+                  <li><strong>VIIRS NOAA-20 &amp; NOAA-21</strong><em>375 m nadir</em></li>
+                  <li><strong>Suomi-NPP (2026-11)</strong><em>Flagged empty</em></li>
+                </ul>
+              </div>
+            </div>
+
+            <!-- Tab 2 -->
+            <div class="sys-panel" data-panel="time">
+              <div class="sys-copy">
+                <h3>Continuous Chronological Rewind</h3>
+                <p>Step backward day by day through the 7-day satellite windows and cross directly into historical archive years from 2026 down to 2015 with synchronized ERA5-Land reanalysis.</p>
+                <div class="sys-metrics">
+                  <div class="sys-metric"><b>2026 -> 2015</b><span>9 Archive Years</span></div>
+                  <div class="sys-metric"><b>Auto ERA5</b><span>Weather Sync</span></div>
+                  <div class="sys-metric"><b>1-Click Live</b><span>Snap to Present</span></div>
+                </div>
+              </div>
+              <div class="sys-visual">
+                <div class="sys-visual-head"><span>TEMPORAL STATE MACHINE</span><span>SYNCED</span></div>
+                <ul class="sys-list">
+                  <li><strong>Historical Mode</strong><em>ERA5-Land Reanalysis</em></li>
+                  <li><strong>Live Mode</strong><em>Real-Time NWP Blend</em></li>
+                  <li><strong>Forecast (+24h to +168h)</strong><em>Fire Danger Only</em></li>
+                </ul>
+              </div>
+            </div>
+
+            <!-- Tab 3 -->
+            <div class="sys-panel" data-panel="stories">
+              <div class="sys-copy">
+                <h3>Human History Behind Every Hotspot</h3>
+                <p>Explore verified historical wildfire events including Table Mountain (2021), Knysna (2017), Lahaina (2023), and California (2025) with narrated audio, photography, and official investigation records.</p>
+                <div class="sys-metrics">
+                  <div class="sys-metric"><b>Verified</b><span>Official Reports</span></div>
+                  <div class="sys-metric"><b>Audio + Photo</b><span>Media Archive</span></div>
+                  <div class="sys-metric"><b>Globe Fly-To</b><span>Direct Sync</span></div>
+                </div>
+              </div>
+              <div class="sys-visual">
+                <div class="sys-visual-head"><span>FEATURED INCIDENTS</span><span>ARCHIVED</span></div>
+                <ul class="sys-list">
+                  <li><strong>Table Mountain &amp; UCT</strong><em>2021-04-18</em></li>
+                  <li><strong>Knysna Wildfire Complex</strong><em>2017-06-07</em></li>
+                  <li><strong>Maui / Lahaina Fire</strong><em>2023-08-08</em></li>
+                </ul>
+              </div>
+            </div>
+
+            <!-- Tab 4 -->
+            <div class="sys-panel" data-panel="lab">
+              <div class="sys-copy">
+                <h3>Scientific Auditability First</h3>
+                <p>Inspect sensor coverage gaps, SHA-256 CSV ingestion hygiene, quarantined partial UTC days, and the 32-item AMFI-02 readiness matrix showing exactly why prospective ignition prediction remains gated.</p>
+                <div class="sys-metrics">
+                  <div class="sys-metric"><b>CORR-03</b><span>Empty Feed Check</span></div>
+                  <div class="sys-metric"><b>32 Gates</b><span>AMFI Readiness</span></div>
+                  <div class="sys-metric"><b>CSV + JSON</b><span>Reproducible Export</span></div>
+                </div>
+              </div>
+              <div class="sys-visual">
+                <div class="sys-visual-head"><span>METHODOLOGY GUARDRAILS</span><span>ENFORCED</span></div>
+                <ul class="sys-list">
+                  <li><strong>Partial Trailing UTC Day</strong><em>Quarantined</em></li>
+                  <li><strong>Tie-Preserving Rankings</strong><em>Deterministic</em></li>
+                  <li><strong>AMFI-03 Ignition Model</strong><em>Blocked (Future)</em></li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Chapter 4: Scientific Auditability Strip -->
+    <section class="chapter" id="integrity">
+      <div class="wrap">
+        <div class="chapter-head">
+          <div>
+            <div class="chapter-kicker">03 · What We Refused to Fake</div>
+            <h2>Honest science beats flashy illusions.</h2>
+          </div>
+          <p class="chapter-sub">
+            Every methodological limit is surfaced directly inside the interface rather than hidden behind smooth charts.
+          </p>
+        </div>
+
+        <div class="audit-strip">
+          <div class="audit-pill">
+            <div class="audit-code">GUARDRAIL · CORR-03</div>
+            <b>Empty Feeds Are Never Silent Zeros</b>
+            <span>Header-only Suomi-NPP exports in the 2026-11 pilot are explicitly flagged as empty feeds instead of zero fires.</span>
+          </div>
+          <div class="audit-pill">
+            <div class="audit-code">GUARDRAIL · UTC HYGIENE</div>
+            <b>Partial Trailing Days Quarantined</b>
+            <span>Incomplete final UTC days are excluded from daily count and FRP rankings to prevent artificial drop-offs.</span>
+          </div>
+          <div class="audit-pill">
+            <div class="audit-code">GUARDRAIL · AMFI-03</div>
+            <b>FWI Is Not Ignition Prediction</b>
+            <span>Weather-based Canadian FWI informs burning danger; validated wildfire ignition prediction remains documented future research.</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Chapter 5: Launch Deck & Credits -->
+    <section class="chapter" id="launch">
+      <div class="wrap">
+        <div class="launch-deck">
+          <div>
+            <h2>Ready to explore Earth from orbit?</h2>
+            <p>Launch the full-screen 3D observatory right in your browser, or watch the 30-second Space Apps pitch briefing.</p>
+          </div>
+          <div class="cta-row">
+            <a class="btn btn-primary" href="app/">▶ Launch Observatory</a>
+            <a class="btn" href="https://drive.google.com/file/d/1wivK3FZTJVgLb8dTxsin0K3fx4SLzQwk/view?usp=sharing" target="_blank" rel="noopener noreferrer">30s Demo Video ↗</a>
+            <a class="btn" href="https://github.com/Just4Skii/firms-constellation-explorer" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
+          </div>
+        </div>
+
+        <footer class="footer-meta">
+          <div>
+            <div class="tech-chips">
+              <span>HTML5 Canvas + WebGL</span>
+              <span>Vanilla JS</span>
+              <span>Python Data Engine</span>
+              <span>NASA FIRMS MODIS / VIIRS</span>
+              <span>Open-Meteo / ERA5-Land</span>
+              <span>Canadian FWI (CFFDRS)</span>
+            </div>
+            <div>
+              Data powered by NASA FIRMS (MODIS &amp; VIIRS), Copernicus ERA5-Land via Open-Meteo, and verified public wildfire reports. Built for NASA Space Apps Challenge 2026 with AI-assisted development (SI tools disclosed per competition guidelines).
+            </div>
+          </div>
+          <a class="back-pill" href="../../">← Return to graffgrid.co.za</a>
+        </footer>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      // Mission Systems tab switcher
+      const tabs = document.querySelectorAll('.sys-tab');
+      const panels = document.querySelectorAll('.sys-panel');
+      tabs.forEach(tab => {
+        tab.addEventListener('click', () => {
+          const target = tab.dataset.tab;
+          tabs.forEach(t => {
+            const active = t === tab;
+            t.classList.toggle('active', active);
+            t.setAttribute('aria-selected', String(active));
+          });
+          panels.forEach(p => {
+            p.classList.toggle('active', p.dataset.panel === target);
+          });
+        });
+      });
+
+      // Keep hero preview scroll-friendly until user clicks "Interact Here"
+      const unlockBtn = document.getElementById('unlockPreviewBtn');
+      const shield = document.getElementById('previewShield');
+      if (unlockBtn && shield) {
+        unlockBtn.addEventListener('click', () => {
+          shield.classList.add('unlocked');
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

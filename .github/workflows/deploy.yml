@@ -27,6 +27,7 @@ on:
       - "klarrow-preview.*"
       - "stickerbridge-preview.*"
       - "skii-os-preview.*"
+      - "eyes-on-fire-preview.*"
   workflow_dispatch:
 
 permissions:

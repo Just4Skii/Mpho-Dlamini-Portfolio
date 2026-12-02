@@ -2,6 +2,55 @@ import { ProjectRegistryItem } from '../types/project';
 
 export const PROJECTS_REGISTRY: ProjectRegistryItem[] = [
   {
+    id: 'eyes-on-fire',
+    title: 'Eyes on Fire',
+    slug: 'eyes-on-fire',
+    category: 'Interactive Experience',
+    summary: 'NASA Space Apps 2026 · Evidence-first 3D orbital wildfire intelligence uniting MODIS and VIIRS detections, Night IR shaders, ERA5-Land weather, Canadian Fire Weather Index, historical time travel (2015-2026), Fire Stories, and a Science Lab.',
+    detailedDescription: 'Built for the NASA Space Apps Challenge 2026. Eyes on Fire keeps satellite thermal observations, atmospheric weather, and Canadian FWI fire danger strictly separate so detections are never mistaken for confirmed predictions. Features a 60fps 3D Earth and Cobalt Night IR renderer, synchronized backward/forward time travel across 2015-2026 with ERA5-Land reanalysis, narrated historical Fire Stories, and an auditable Science Lab covering CORR-03 empty-feed flags, quarantined partial UTC days, and the 32-item AMFI-02 readiness matrix.',
+    honestDisclosure: 'Powered by NASA FIRMS (MODIS/VIIRS) and Open-Meteo/ERA5 data. Canadian FWI is a weather-based fire danger index, not validated wildfire ignition prediction. Runs live on GitHub Pages via pre-built static snapshots; AI-assisted development disclosed per competition rules.',
+    status: 'live',
+    path: '/work/eyes-on-fire',
+    githubUrl: 'https://github.com/Just4Skii/firms-constellation-explorer',
+    capabilities: [
+      'Live 3D Earth & Night IR',
+      'MODIS + VIIRS Detections',
+      'ERA5 + Canadian FWI',
+      '2015-2026 Time Travel',
+      'Verified Fire Stories',
+      'Auditable Science Lab'
+    ],
+    technologies: ['Canvas + WebGL', 'Vanilla JS', 'Python Data Engine', 'NASA FIRMS', 'Open-Meteo / ERA5', 'CFFDRS FWI'],
+    featured: true,
+    order: 0,
+    accentColor: '#f97316',
+    previewImage: '/eyes-on-fire-preview.png'
+  },
+  {
+    id: 'break-me',
+    title: 'Break Me If You Can',
+    slug: 'break-me',
+    category: 'Interactive Experience',
+    summary: 'An interactive engineering proof lab: concurrent transfers against a double-entry PostgreSQL ledger, commit-bound CI evidence and image attestations, and a code tour wired to the source.',
+    detailedDescription: 'A .NET 10 / ASP.NET Core lab with three experiences. The Arena races transfers through a double-entry ledger using optimistic xmin retries and pessimistic SELECT FOR UPDATE, with idempotency, isolation and database constraints. The Engineering Proof endpoint reports the commit, workflow, tests, coverage, audit, image digests, attestation state and runtime observation, returning UNKNOWN when evidence is missing and FAILED on mismatches. The Code Tour links every claim to the implementation.',
+    honestDisclosure: 'The GitHub Pages client is live. The separately hosted API is the remaining deployment step; until it is connected the app shows an explicit static-preview notice instead of fabricating proof or arena results.',
+    status: 'live',
+    path: '/engineering-lab',
+    externalUrl: 'https://just4skii.github.io/break-me-if-you-can/',
+    githubUrl: 'https://github.com/Just4Skii/break-me-if-you-can',
+    capabilities: [
+      'Double-Entry Ledger',
+      'Optimistic + Pessimistic Concurrency',
+      'Commit-Bound CI Evidence',
+      'Image Attestations',
+      'Interactive Code Tour'
+    ],
+    technologies: ['.NET 10 / ASP.NET Core', 'PostgreSQL / EF Core', 'React 19 / TypeScript', 'GitHub Actions / GHCR', 'Supabase'],
+    featured: true,
+    order: 0,
+    accentColor: '#c6ff3d'
+  },
+  {
     id: 'klarrow',
     title: 'Klarrow',
     slug: 'klarrow',
@@ -393,4 +442,3 @@ export function getAppUrl(path: string): string {
   if (/\.html?$/i.test(target)) return target;
   return target.endsWith('/') ? target : `${target}/`;
 }
-
