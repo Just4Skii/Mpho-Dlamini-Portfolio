@@ -1027,6 +1027,111 @@
       this.canvas.addEventListener('mouseleave', () => {
         if (this.tooltip) this.tooltip.style.display = 'none';
       });
+
+      // Mobile & Tablet Touch Controls: 1-finger swipe orbit + momentum, 2-finger pinch zoom, tap-to-inspect
+      this._touchPinching = false;
+      this._lastPinchDist = 0;
+      this._touchStartX = 0;
+      this._touchStartY = 0;
+      this._touchLastX = 0;
+      this._touchLastY = 0;
+      this._touchMoved = false;
+
+      const getPinchDist = (t1, t2) => Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+
+      this.canvas.addEventListener('touchstart', (e) => {
+        if (!e.touches || e.touches.length === 0) return;
+        e.preventDefault();
+        this.velLon = 0;
+        this.velLat = 0;
+        this.spinBoostDegPerSec = 0;
+        this.spinBoostUntil = 0;
+
+        if (e.touches.length === 1) {
+          const t = e.touches[0];
+          this.isDragging = true;
+          this._touchPinching = false;
+          this._touchMoved = false;
+          this._touchStartX = t.clientX;
+          this._touchStartY = t.clientY;
+          this._touchLastX = t.clientX;
+          this._touchLastY = t.clientY;
+          this.lastMouseMoveTime = performance.now();
+        } else if (e.touches.length >= 2) {
+          this.isDragging = false;
+          this._touchPinching = true;
+          this._touchMoved = true;
+          this._lastPinchDist = getPinchDist(e.touches[0], e.touches[1]);
+        }
+      }, { passive: false });
+
+      this.canvas.addEventListener('touchmove', (e) => {
+        if (!e.touches || e.touches.length === 0) return;
+        e.preventDefault();
+
+        if (e.touches.length >= 2) {
+          const dist = getPinchDist(e.touches[0], e.touches[1]);
+          if (this._touchPinching && this._lastPinchDist > 8 && dist > 8) {
+            const ratio = dist / this._lastPinchDist;
+            if (Number.isFinite(ratio) && ratio > 0.5 && ratio < 2.0) {
+              this.zoomBy(ratio);
+            }
+          }
+          this._touchPinching = true;
+          this._touchMoved = true;
+          this._lastPinchDist = dist;
+          return;
+        }
+
+        if (e.touches.length === 1 && this.isDragging && this.projectionMode === '3D') {
+          const t = e.touches[0];
+          const dx = t.clientX - this._touchLastX;
+          const dy = t.clientY - this._touchLastY;
+          if (Math.hypot(t.clientX - this._touchStartX, t.clientY - this._touchStartY) > 6) {
+            this._touchMoved = true;
+          }
+          this._touchLastX = t.clientX;
+          this._touchLastY = t.clientY;
+
+          const sens = 0.28 / Math.pow(Math.max(0.75, this.zoom), 0.92);
+          const dLon = -dx * sens;
+          const dLat = dy * sens;
+          this.targetLon += dLon;
+          this.targetLat = Math.max(-75, Math.min(75, this.targetLat + dLat));
+          this.rotLon = this.targetLon;
+          this.rotLat = this.targetLat;
+          this.velLon = dLon * 0.85;
+          this.velLat = dLat * 0.85;
+          this.lastMouseMoveTime = performance.now();
+        }
+      }, { passive: false });
+
+      const finishTouch = (e) => {
+        if (e.touches && e.touches.length === 1) {
+          // Smooth handoff from 2-finger pinch back to 1-finger swipe without jump
+          const t = e.touches[0];
+          this._touchPinching = false;
+          this.isDragging = true;
+          this._touchLastX = t.clientX;
+          this._touchLastY = t.clientY;
+          return;
+        }
+
+        if (this.isDragging && !this._touchMoved && !this._touchPinching && e.changedTouches && e.changedTouches.length > 0) {
+          const t = e.changedTouches[0];
+          this._handleClick({ clientX: t.clientX, clientY: t.clientY, isTouch: true });
+        } else if (performance.now() - this.lastMouseMoveTime > 90) {
+          this.velLon = 0;
+          this.velLat = 0;
+        }
+
+        this.isDragging = false;
+        this._touchPinching = false;
+        this.pauseSpinUntil = performance.now() + 900;
+      };
+
+      this.canvas.addEventListener('touchend', finishTouch, { passive: true });
+      this.canvas.addEventListener('touchcancel', finishTouch, { passive: true });
     }
 
     _findNearestFireZone(lat, lon) {
@@ -1054,9 +1159,10 @@
       const rect = this.canvas.getBoundingClientRect();
       const mx = e.clientX - rect.left;
       const my = e.clientY - rect.top;
+      const hitRadius = e && e.isTouch ? 28 : 18;
 
       for (const ev of this.renderedEventPins) {
-        if (Math.hypot(ev.x - mx, ev.y - my) < 18) {
+        if (Math.hypot(ev.x - mx, ev.y - my) < hitRadius) {
           this.flyTo(ev.raw.lat, ev.raw.lon, 2.25, ev.raw);
           if (typeof this.onSelectEvent === 'function') this.onSelectEvent(ev.raw);
           return;
@@ -1064,7 +1170,7 @@
       }
 
       for (const sat of this.renderedSatelliteNodes) {
-        if (Math.hypot(sat.x - mx, sat.y - my) < 18) {
+        if (Math.hypot(sat.x - mx, sat.y - my) < hitRadius) {
           if (typeof this.onSelectSatellite === 'function') this.onSelectSatellite(sat.raw);
           return;
         }
