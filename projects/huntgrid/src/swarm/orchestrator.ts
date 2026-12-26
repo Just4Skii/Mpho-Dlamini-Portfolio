@@ -360,6 +360,19 @@ export class HuntGridSwarmOrchestrator {
 /**
  * Deterministic search & filter pipeline — works completely offline/without AI keys.
  */
+const SEARCH_STOP_WORDS = new Set([
+  'in', 'for', 'the', 'a', 'an', 'of', 'and', 'or', 'to', 'at', 'on', 'with',
+  'by', 'from', 'near', 'job', 'jobs', 'work', 'role', 'roles', 'position', 'positions',
+]);
+
+function extractMeaningfulQueryTokens(rawQuery: string): string[] {
+  return rawQuery
+    .toLowerCase()
+    .split(/[^a-z0-9#+.]+/i)
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 2 && !SEARCH_STOP_WORDS.has(t));
+}
+
 export function filterAndRankOpportunities(params: {
   opportunities: Opportunity[];
   filters: FilterState;
@@ -371,6 +384,9 @@ export function filterAndRankOpportunities(params: {
         filters.query,
         filters.country === 'All' ? undefined : [filters.country]
       )
+    : [];
+  const meaningfulTokens = filters.query.trim()
+    ? extractMeaningfulQueryTokens(filters.query)
     : [];
 
   const filtered = opportunities.filter((opp) => {
@@ -439,10 +455,16 @@ export function filterAndRankOpportunities(params: {
       }
     }
 
-    if (queryTerms.length > 0) {
-      const haystack = `${opp.title} ${opp.organization} ${opp.description} ${opp.requiredSkills.join(' ')} ${opp.countryName ?? ''} ${opp.city ?? ''}`.toLowerCase();
-      const matchesAny = queryTerms.some((term) => haystack.includes(term));
-      if (!matchesAny) return false;
+    if (queryTerms.length > 0 || meaningfulTokens.length > 0) {
+      const workModeText = opp.workMode.startsWith('remote')
+        ? `remote work from home ${opp.workMode}`
+        : opp.workMode;
+      const haystack = `${opp.title} ${opp.organization} ${opp.category} ${opp.description} ${opp.requiredSkills.join(' ')} ${opp.countryName ?? ''} ${opp.region ?? ''} ${opp.city ?? ''} ${workModeText}`.toLowerCase();
+      const matchesExpanded = queryTerms.some((term) => haystack.includes(term));
+      const matchesAllTokens =
+        meaningfulTokens.length > 0 &&
+        meaningfulTokens.every((token) => haystack.includes(token));
+      if (!matchesExpanded && !matchesAllTokens) return false;
     }
 
     return true;

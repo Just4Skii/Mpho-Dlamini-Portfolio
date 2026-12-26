@@ -1094,28 +1094,45 @@ export function createDailyHuntScheduler(store, options = {}) {
     }
   }
 
-  async function tick(now = new Date()) {
-    const rows = db
-      .prepare(`SELECT * FROM daily_hunt_schedules WHERE enabled = 1 AND paused = 0`)
-      .all();
+  let isTicking = false;
 
-    const results = [];
-    for (const row of rows) {
-      const dateKey = getLocalDateKey(row.timezone, now);
-      if (row.last_run_date_tz === dateKey) continue;
-      const localHm = getLocalHourMinute(row.timezone, now);
-      if (localHm >= row.preferred_local_time) {
-        const res = await runDailyHuntOnce({
-          userId: row.user_id,
-          profileId: row.profile_id,
-          timezone: row.timezone,
-          mode: 'server-scheduled',
-          now,
-        });
-        results.push({ userId: row.user_id, profileId: row.profile_id, ...res });
+  async function tick(now = new Date()) {
+    if (isTicking) return [];
+    isTicking = true;
+    try {
+      const rows = db
+        .prepare(`SELECT * FROM daily_hunt_schedules WHERE enabled = 1 AND paused = 0`)
+        .all();
+
+      const results = [];
+      for (const row of rows) {
+        const dateKey = getLocalDateKey(row.timezone, now);
+        if (row.last_run_date_tz === dateKey) continue;
+        const localHm = getLocalHourMinute(row.timezone, now);
+        if (localHm >= row.preferred_local_time) {
+          try {
+            const res = await runDailyHuntOnce({
+              userId: row.user_id,
+              profileId: row.profile_id,
+              timezone: row.timezone,
+              mode: 'server-scheduled',
+              now,
+            });
+            results.push({ userId: row.user_id, profileId: row.profile_id, ...res });
+          } catch (err) {
+            results.push({
+              userId: row.user_id,
+              profileId: row.profile_id,
+              executed: false,
+              error: err instanceof Error ? err.message : 'Scheduled Daily Hunt failed',
+            });
+          }
+        }
       }
+      return results;
+    } finally {
+      isTicking = false;
     }
-    return results;
   }
 
   function start() {

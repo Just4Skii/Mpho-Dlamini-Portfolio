@@ -168,8 +168,21 @@ function writeJson(area: 'local' | 'session', key: string, value: unknown): void
   if (!store) return;
   try {
     store.setItem(key, JSON.stringify(value));
-  } catch {
-    // Ignore storage quota errors gracefully
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : 'Browser storage limit reached — changes could not be saved.';
+    console.warn(`[HuntGrid storage] Failed to persist "${key}":`, message);
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      try {
+        window.dispatchEvent(
+          new CustomEvent('huntgrid:storage-error', {
+            detail: { key, area, message },
+          })
+        );
+      } catch {
+        // Ignore environments without CustomEvent support
+      }
+    }
   }
 }
 

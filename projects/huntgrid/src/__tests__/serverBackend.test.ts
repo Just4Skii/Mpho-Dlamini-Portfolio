@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { afterEach, describe, expect, it } from 'vitest';
 // @ts-expect-error Zero-dependency Node ESM backend module
 import { createHuntGridServer } from '../../server/index.mjs';

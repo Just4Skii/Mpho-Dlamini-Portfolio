@@ -229,15 +229,14 @@ export function DailyHuntView({
                         disabled={isRunning || config.paused}
                         onClick={onRunServerScheduledNow}
                       >
-                        Run via Server (1x/Day DB Guard)
+                        Run daily check now
                       </button>
                     )}
                   </div>
                 </div>
               ) : (
                 <div style={{ color: 'var(--ink-muted)', marginTop: '2px' }}>
-                  <strong>Server-Side Scheduled:</strong> Static SPA mode — run{' '}
-                  <span className="mono">npm run dev:server</span> for Node + SQLite background scheduling.
+                  <strong>Automatic Background Checks:</strong> Not connected on this device yet — your daily picks update whenever you open HuntGrid.
                 </div>
               )}
               {backendNotice && (

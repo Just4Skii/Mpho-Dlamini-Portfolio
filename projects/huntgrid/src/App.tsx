@@ -63,6 +63,7 @@ import {
   fetchBackendSourcesHealth,
   fetchBackendVaultKeys,
   fetchServerProxiedSources,
+  isSupabaseEdgeProxyConfigured,
   probeBackendHealth,
   saveBackendVaultKey,
   syncBackendDailyHuntSchedule,
@@ -410,12 +411,16 @@ export function App() {
           signal: controller.signal,
         });
 
-        setLiveRawOpportunities(res.opportunities);
+        setLiveRawOpportunities((prev) =>
+          (queryHint || filters.query).trim()
+            ? [...res.opportunities, ...prev]
+            : res.opportunities
+        );
         setSourceHealth(res.sourceHealth);
 
-        if (backendHealth) {
+        if (backendHealth || isSupabaseEdgeProxyConfigured()) {
           const proxiedIds =
-            backendHealth.proxy.allowlistedSources.length > 0
+            backendHealth && backendHealth.proxy.allowlistedSources.length > 0
               ? backendHealth.proxy.allowlistedSources
               : SERVER_PROXIED_SOURCE_IDS;
           const proxied = await fetchServerProxiedSources(
@@ -489,6 +494,19 @@ export function App() {
           for (const sh of healthSnapshot) byId.set(sh.sourceId, sh);
           for (const ph of proxied.health) byId.set(ph.sourceId, ph);
           mergedHealth = Array.from(byId.values());
+        } else if (isSupabaseEdgeProxyConfigured()) {
+          const proxied = await fetchServerProxiedSources(
+            SERVER_PROXIED_SOURCE_IDS,
+            controller.signal
+          );
+          if (!controller.signal.aborted) {
+            setProxiedOpportunities(proxied.opportunities);
+            if (proxied.health.length > 0) {
+              const byId = new Map(mergedHealth.map((h) => [h.sourceId, h]));
+              for (const ph of proxied.health) byId.set(ph.sourceId, ph);
+              mergedHealth = Array.from(byId.values());
+            }
+          }
         }
         setSourceHealth(mergedHealth);
       })
@@ -524,6 +542,11 @@ export function App() {
       profile: activeProfile,
     });
 
+    if (lensMode === 'remote' && filters.workMode === 'All') {
+      return baseRanked.filter(({ opportunity }) =>
+        opportunity.workMode.startsWith('remote')
+      );
+    }
     if (lensMode === 'internships-grads' && filters.category === 'All') {
       return baseRanked.filter(
         ({ opportunity }) =>
@@ -711,7 +734,7 @@ export function App() {
     } else if (lens === 'jobs') {
       setFilters((f) => ({ ...f, category: 'Job' }));
     } else if (lens === 'remote') {
-      setFilters((f) => ({ ...f, category: 'All', workMode: 'remote-worldwide' }));
+      setFilters((f) => ({ ...f, category: 'All', workMode: 'All' }));
     } else if (lens === 'internships-grads') {
       setFilters((f) => ({ ...f, category: 'All' }));
     } else if (lens === 'bursaries-scholarships') {
@@ -723,13 +746,17 @@ export function App() {
 
   const handleDiscoverSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const next = { ...filters, query: searchDraft };
+    const cleanedQuery = searchDraft.trim();
+    const next = { ...filters, query: cleanedQuery };
     setFilters(next);
     recordSearchHistory({
-      query: searchDraft,
+      query: cleanedQuery,
       country: next.country,
       resultCount: rankedDiscoveryResults.length,
     });
+    if (cleanedQuery.length >= 2) {
+      void refreshLiveFeeds(cleanedQuery);
+    }
   };
 
   const activeByokProvider = aiState.assignments['search-intent'].provider;
@@ -1262,7 +1289,7 @@ export function App() {
               );
               setBackendDailyHuntNotice(
                 ok
-                  ? 'Server schedule saved in SQLite.'
+                  ? 'Daily schedule saved.'
                   : 'Failed to sync schedule with server.'
               );
               const nextStatus = await fetchBackendDailyHuntStatus(

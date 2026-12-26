@@ -180,7 +180,7 @@ export function AiScavengerView({
       <SectionHeader
         kicker="Natural-language filter builder"
         title="Search Assistant"
-        subtitle="Describe what you are looking for in plain language. HuntGrid extracts editable filter chips synced with your URL and Jobs list — works locally with zero API keys, or with your BYOK provider."
+        subtitle="Describe what you are looking for in everyday words. HuntGrid turns your request into editable search filters — works free with zero AI keys, or even smarter with your own optional AI key."
         actions={
           <>
             <button type="button" className="btn-secondary" onClick={onOpenAiControl}>
@@ -199,8 +199,8 @@ export function AiScavengerView({
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px' }}>
             <Info size={16} color="var(--emerald)" />
             <span>
-              <strong>Zero-Key Local Mode Active:</strong> No BYOK key is configured for{' '}
-              <span className="mono">{activeProvider}</span>. HuntGrid uses deterministic intent extraction and multilingual expansion so search never stops working.
+              <strong>Built-In Assistant Active:</strong> No AI key is connected yet for{' '}
+              <strong>{activeProvider}</strong>. HuntGrid still understands everyday job searches right away — connect an optional AI key anytime for deeper CV advice and cover-note drafts.
             </span>
           </div>
         </Sheet>
@@ -260,8 +260,8 @@ export function AiScavengerView({
                   {m.role === 'user'
                     ? 'You'
                     : m.mode === 'live-byok'
-                    ? `BYOK AI · ${m.modelUsed ?? activeProvider}`
-                    : 'Deterministic Intent Engine'}
+                    ? `AI · ${m.modelUsed ?? activeProvider}`
+                    : 'Built-In Assistant'}
                 </div>
                 {m.content}
               </div>

@@ -119,8 +119,12 @@ export async function discoverProviderModels(
   try {
     if (provider === 'gemini') {
       const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(trimmedKey)}`,
-        { method: 'GET', signal }
+        'https://generativelanguage.googleapis.com/v1beta/models',
+        {
+          method: 'GET',
+          headers: { 'x-goog-api-key': trimmedKey },
+          signal,
+        }
       );
       if (!res.ok) throw new Error(`Gemini models HTTP ${res.status}`);
       const json = (await res.json()) as {
@@ -244,10 +248,13 @@ async function callProviderCompletion(params: {
     const res = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
         model
-      )}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      )}:generateContent`,
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+        },
         signal,
         body: JSON.stringify({
           systemInstruction: {

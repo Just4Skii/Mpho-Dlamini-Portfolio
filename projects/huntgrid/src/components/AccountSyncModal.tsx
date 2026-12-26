@@ -405,12 +405,12 @@ export function AccountSyncModal({
                 onChange={(e) => setRememberSession(e.target.checked)}
                 style={{ accentColor: 'var(--obsidian)' }}
               />
-              <span>Keep signed in on this browser (opt-in localStorage; defaults to session-only)</span>
+              <span>Keep me signed in on this browser (otherwise signs out when you close this tab)</span>
             </label>
 
             {!backendOnline && provider === 'local-server' && (
-              <p className="mono" style={{ fontSize: '11.5px', color: 'var(--ink-muted)' }}>
-                Local server offline — start <span className="mono">npm run dev:server</span> to register/sign in and sync.
+              <p style={{ fontSize: '12.5px', color: 'var(--ink-muted)' }}>
+                Cloud account sync is not connected on this site yet. Everything you save stays privately on this device.
               </p>
             )}
 

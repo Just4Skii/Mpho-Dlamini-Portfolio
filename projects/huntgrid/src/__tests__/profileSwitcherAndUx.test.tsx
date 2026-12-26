@@ -122,5 +122,17 @@ describe('Career Profile Switcher, Listing Counts, and Landing Page UX', () => {
         screen.getByText(/Three simple steps from search to application/i)
       ).toBeTruthy();
     });
+
+    // Multi-word non-contiguous search ("remote support") matches "Remote Customer Support Specialist"
+    fireEvent.click(screen.getByRole('button', { name: /Browse Open Jobs/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Discover All/i })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Discover All/i }));
+    const searchInput = screen.getByLabelText(/Search job titles, skills, bursaries, or employers/i);
+    fireEvent.change(searchInput, { target: { value: 'remote support' } });
+    await waitFor(() => {
+      expect(screen.getByText('Remote Customer Support Specialist')).toBeTruthy();
+    });
   });
 });

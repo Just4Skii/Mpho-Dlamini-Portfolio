@@ -1036,6 +1036,10 @@ export async function deleteAccountAndAllData(options?: {
     } catch (err) {
       remoteError = err instanceof Error ? err.message : 'Account deletion request failed';
     }
+  } else if (session && session.provider === 'supabase') {
+    remoteDeleted = false;
+    remoteError =
+      'Local browser data was erased, but your remote Supabase account still exists. Remote Supabase account deletion requires a server-side admin function or deletion from your Supabase Dashboard.';
   }
 
   clearAuthSession();

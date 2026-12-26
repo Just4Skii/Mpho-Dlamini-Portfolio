@@ -73,10 +73,10 @@ export function ByokModal({
             <KeyRound size={20} color="var(--emerald)" aria-hidden="true" />
             <div>
               <h2 className="serif-heading" style={{ fontSize: '21px' }}>
-                Quick BYOK AI Key Setup
+                Optional AI Key Setup
               </h2>
               <p style={{ fontSize: '12.5px', color: 'var(--ink-secondary)' }}>
-                Optional: HuntGrid search &amp; matching already work with zero AI keys.
+                Search, CV matching, and tracking already work free with zero AI keys. Connect your own Gemini, OpenAI, or OpenRouter key to unlock deeper personal help:
               </p>
             </div>
           </div>
@@ -84,6 +84,26 @@ export function ByokModal({
             <X size={16} />
           </button>
         </div>
+
+        <ul
+          style={{
+            margin: 0,
+            padding: '10px 14px 10px 28px',
+            borderRadius: 'var(--radius-sm)',
+            background: 'var(--bg-tint)',
+            border: '1px solid var(--rule-subtle)',
+            fontSize: '12.5px',
+            color: 'var(--ink-secondary)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '4px',
+          }}
+        >
+          <li><strong>Plain-language hunting:</strong> Understands everyday requests (e.g. &ldquo;matric + Code 10 driver near Durban&rdquo;).</li>
+          <li><strong>Deeper CV gap advice:</strong> Explains transferable skills and what to highlight for each role.</li>
+          <li><strong>Tailored cover notes:</strong> Drafts an editable cover note grounded in your real CV (never sent automatically).</li>
+          <li><strong>Prep checklists:</strong> Summarizes long job ads into clear documents and questions to prepare.</li>
+        </ul>
 
         <div>
           <div className="field-label">Provider</div>

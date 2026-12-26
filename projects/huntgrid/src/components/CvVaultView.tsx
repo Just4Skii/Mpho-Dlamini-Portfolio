@@ -167,7 +167,7 @@ export function CvVaultView({
           <>
             <button type="button" className="btn-secondary" onClick={onExportAllJson}>
               <Download size={14} aria-hidden="true" />
-              <span>Export JSON</span>
+              <span>Download Backup</span>
             </button>
             <button
               type="button"

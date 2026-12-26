@@ -103,6 +103,10 @@ function getSupabaseEdgeProxyUrl(): { baseUrl: string; anonKey: string } | null 
   };
 }
 
+export function isSupabaseEdgeProxyConfigured(): boolean {
+  return getSupabaseEdgeProxyUrl() !== null;
+}
+
 export async function fetchServerProxiedSources(
   sourceIds: readonly string[] = SERVER_PROXIED_SOURCE_IDS,
   signal?: AbortSignal

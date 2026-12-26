@@ -208,9 +208,15 @@ export function LandingView({
                 Indeed, Facebook, PNet) are never scraped — you can paste any job link manually.
               </li>
               <li>
-                <strong>Optional Bring-Your-Own-Key AI:</strong> Ordinary search works with zero AI
-                keys. If you connect Gemini, OpenAI, or OpenRouter, your key stays in your browser
-                session by default.
+                <strong>Optional AI (bring your own key):</strong> Ordinary search, filters, CV
+                reading, and tracking work completely free with zero AI keys. If you connect your
+                own Gemini, OpenAI, or OpenRouter key, AI adds:
+                <ul style={{ marginTop: '6px', paddingLeft: '18px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                  <li>Smarter plain-language search for complex requests (e.g. licences, shifts, relocation).</li>
+                  <li>Deeper CV-to-job gap advice and transferable-skill suggestions.</li>
+                  <li>Editable cover-note drafts grounded in your real CV (never sent without your approval).</li>
+                  <li>Plain-English preparation checklists summarized from long job descriptions.</li>
+                </ul>
               </li>
             </ul>
           </article>

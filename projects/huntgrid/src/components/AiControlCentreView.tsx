@@ -228,7 +228,7 @@ export function AiControlCentreView({
       <SectionHeader
         kicker="Bring Your Own Key · Model Routing & Cost Guardrails"
         title="AI Control Centre"
-        subtitle="Connect Google Gemini, OpenAI, or OpenRouter keys in your browser. HuntGrid never proxies keys, never silently switches paid models, and runs 100% deterministic search even with zero AI keys."
+        subtitle="Connect your own Google Gemini, OpenAI, or OpenRouter key privately in your browser. HuntGrid never shares your key, never switches paid models without asking, and keeps search working even with zero AI keys."
       />
 
       {/* Privacy & Storage Notice */}
@@ -270,8 +270,7 @@ export function AiControlCentreView({
 
           {!backendHealth ? (
             <p style={{ fontSize: '12.5px', color: 'var(--ink-muted)' }}>
-              Running in client-only static SPA mode. Start the local Node 24 server via{' '}
-              <span className="mono">npm run dev:server</span> to unlock AES-256-GCM encrypted SQLite key storage for background Daily Hunt execution.
+              Background key storage is not connected on this device yet — your key stays privately in your browser tab.
             </p>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
@@ -752,7 +751,7 @@ export function AiControlCentreView({
                   fontSize: '13px',
                 }}
               >
-                <span>Fallback to local deterministic engine on key/budget/API failure</span>
+                <span>Fall back to built-in matching if an AI key hits its limit or fails</span>
                 <input
                   type="checkbox"
                   checked={state.budget.allowFallbackToLocalDeterministic}
@@ -815,7 +814,7 @@ export function AiControlCentreView({
             >
               <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: '2px' }} />
               <span>
-                Cost Transparency: HuntGrid charges $0. Any live LLM call uses your own API quota directly. If budget limits hit, search and matching continue seamlessly via deterministic rules.
+                Cost Transparency: HuntGrid charges $0. Any live AI request uses your own provider account directly. If a limit is reached, search and matching keep working automatically.
               </span>
             </div>
           </div>

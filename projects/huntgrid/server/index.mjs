@@ -88,6 +88,29 @@ export function createHuntGridServer(options = {}) {
     tickIntervalMs: options.schedulerIntervalMs ?? 60_000,
   });
 
+  // In-memory sliding-window rate limiter to protect auth and public source proxy endpoints
+  const rateBuckets = new Map();
+  function checkRateLimit(req, bucketName, maxRequests, windowMs) {
+    const ip =
+      String(req.headers['x-forwarded-for'] ?? '')
+        .split(',')[0]
+        .trim() ||
+      req.socket?.remoteAddress ||
+      'unknown';
+    const key = `${bucketName}:${ip}`;
+    const now = Date.now();
+    const cutoff = now - windowMs;
+    const recent = (rateBuckets.get(key) ?? []).filter((ts) => ts > cutoff);
+    if (recent.length >= maxRequests) {
+      const retryAfterSec = Math.max(1, Math.ceil((recent[0] + windowMs - now) / 1000));
+      rateBuckets.set(key, recent);
+      return { allowed: false, retryAfterSec };
+    }
+    recent.push(now);
+    rateBuckets.set(key, recent);
+    return { allowed: true, retryAfterSec: 0 };
+  }
+
   if (options.startBackgroundScheduler !== false) {
     scheduler.start();
   }
@@ -162,6 +185,17 @@ export function createHuntGridServer(options = {}) {
 
       /* ---------------------- Public Auth Routes -------------------------- */
       if (req.method === 'POST' && pathname === '/api/auth/register') {
+        const rl = checkRateLimit(req, 'auth', 20, 15 * 60 * 1000);
+        if (!rl.allowed) {
+          sendJson(
+            req,
+            res,
+            429,
+            { ok: false, error: `Too many requests. Retry in ${rl.retryAfterSec}s.` },
+            options
+          );
+          return;
+        }
         const body = await readJsonBody(req);
         try {
           const result = auth.registerUser(body);
@@ -179,6 +213,17 @@ export function createHuntGridServer(options = {}) {
       }
 
       if (req.method === 'POST' && pathname === '/api/auth/login') {
+        const rl = checkRateLimit(req, 'auth', 20, 15 * 60 * 1000);
+        if (!rl.allowed) {
+          sendJson(
+            req,
+            res,
+            429,
+            { ok: false, error: `Too many login attempts. Retry in ${rl.retryAfterSec}s.` },
+            options
+          );
+          return;
+        }
         const body = await readJsonBody(req);
         try {
           const result = auth.loginUser(body);
@@ -230,6 +275,17 @@ export function createHuntGridServer(options = {}) {
 
       /* -------------------- Public Allowlisted Proxy ---------------------- */
       if (req.method === 'GET' && pathname === '/api/sources/fetch') {
+        const rl = checkRateLimit(req, 'sources-fetch', 120, 60 * 1000);
+        if (!rl.allowed) {
+          sendJson(
+            req,
+            res,
+            429,
+            { ok: false, error: `Source fetch rate limit exceeded. Retry in ${rl.retryAfterSec}s.` },
+            options
+          );
+          return;
+        }
         const sourceId = url.searchParams.get('sourceId');
         const token = url.searchParams.get('token');
         const bypassCache = url.searchParams.get('refresh') === 'true';

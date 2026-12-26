@@ -56,6 +56,11 @@ jobs:
       - name: Install dependencies
         run: npm ci || npm install
 
+      - name: Run HuntGrid quality gates (lint & tests)
+        run: |
+          npm --workspace=huntgrid run lint
+          npm --workspace=huntgrid test
+
       - name: Build platform
         env:
           VITE_SUPABASE_URL: ${{ secrets.HUNTGRID_SUPABASE_URL }}
@@ -67,6 +72,7 @@ jobs:
           set -e
           touch dist/.nojekyll
           rm -f index.html CNAME 404.html favicon.svg
+          rm -rf work/huntgrid
           cp -r dist/. .
           git config user.name "graffgrid-publisher"
           git config user.email "github-actions[bot]@users.noreply.github.com"
