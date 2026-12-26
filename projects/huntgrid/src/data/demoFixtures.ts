@@ -103,31 +103,31 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
 export const STARTER_BLANK_PROFILES: CareerProfile[] = [
   createBlankCareerProfile({
     id: 'default-general',
-    label: 'General Career',
+    label: 'My Career Profile',
     kind: 'general',
     experienceLevel: 'unknown',
     targetRoles: [],
   }),
   createBlankCareerProfile({
     id: 'default-graduate',
-    label: 'Graduate / Bursary & Internships',
+    label: 'Student, Graduate & Bursaries',
     kind: 'graduate-bursary',
     experienceLevel: 'graduate-entry',
-    targetRoles: ['Graduate Trainee', 'Intern'],
+    targetRoles: [],
   }),
   createBlankCareerProfile({
     id: 'default-support',
     label: 'Customer Care, Admin & Ops',
     kind: 'support-ops',
     experienceLevel: 'unknown',
-    targetRoles: ['Customer Service Representative', 'Administrator'],
+    targetRoles: [],
   }),
   createBlankCareerProfile({
-    id: 'default-it-dev',
-    label: 'IT & Digital Roles',
-    kind: 'it-dev',
+    id: 'default-everyday-trades',
+    label: 'Healthcare, Retail & Trades',
+    kind: 'trades-logistics',
     experienceLevel: 'unknown',
-    targetRoles: ['Software Developer', 'IT Support Technician'],
+    targetRoles: [],
   }),
 ];
 

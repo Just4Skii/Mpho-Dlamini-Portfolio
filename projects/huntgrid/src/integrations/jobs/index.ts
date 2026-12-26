@@ -101,7 +101,7 @@ export async function fetchAllLiveSources(
       options.signal
     ),
     withTimeout(
-      (signal) => fetchHnWhoIsHiringJobs({ limit: 20, signal }),
+      (signal) => fetchHnWhoIsHiringJobs({ limit: 10, signal }),
       timeoutMs,
       options.signal
     ),
@@ -119,7 +119,7 @@ export async function fetchAllLiveSources(
     ),
     ...(options.smartRecruitersCompanies ?? VERIFIED_SMARTRECRUITERS_COMPANIES).map((company) =>
       withTimeout(
-        (signal) => fetchSmartRecruitersBoard(company, { limit: 10, signal }),
+        (signal) => fetchSmartRecruitersBoard(company, { limit: 15, signal }),
         timeoutMs,
         options.signal
       )

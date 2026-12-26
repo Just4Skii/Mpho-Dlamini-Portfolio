@@ -44,9 +44,14 @@ export interface CvVaultViewProps {
 
 const PROFILE_KINDS: Array<{ value: CareerProfileKind; label: string }> = [
   { value: 'general', label: 'General Career' },
-  { value: 'graduate-bursary', label: 'Graduate / Bursary' },
-  { value: 'support-ops', label: 'Customer Care / Admin / Ops' },
-  { value: 'it-dev', label: 'IT / Software & Digital' },
+  { value: 'support-ops', label: 'Admin, Customer Care & Ops' },
+  { value: 'healthcare', label: 'Healthcare & Social Care' },
+  { value: 'finance-business', label: 'Finance, Business & Sales' },
+  { value: 'hospitality-retail', label: 'Hospitality & Retail' },
+  { value: 'trades-logistics', label: 'Trades, Logistics & Operations' },
+  { value: 'education-public', label: 'Education & Community' },
+  { value: 'graduate-bursary', label: 'Student / Graduate / Bursary' },
+  { value: 'it-dev', label: 'IT & Digital' },
   { value: 'custom', label: 'Custom Track' },
 ];
 
@@ -862,7 +867,7 @@ export function CvVaultView({
               <div style={{ display: 'flex', gap: '6px' }}>
                 <input
                   className="input-control"
-                  placeholder="Add skill (e.g. Customer Service, Excel, Accounting, Driving, SQL)..."
+                  placeholder="Add skill (e.g. Customer Service, Excel, Bookkeeping, Driving, Nursing, Sales)..."
                   value={newSkill}
                   onChange={(e) => setNewSkill(e.target.value)}
                   onKeyDown={(e) => {
@@ -923,7 +928,7 @@ export function CvVaultView({
                 <div style={{ display: 'flex', gap: '5px' }}>
                   <input
                     className="input-control"
-                    placeholder="Add target role..."
+                    placeholder="e.g. Receptionist, Nurse, Electrician..."
                     value={newRole}
                     onChange={(e) => setNewRole(e.target.value)}
                   />

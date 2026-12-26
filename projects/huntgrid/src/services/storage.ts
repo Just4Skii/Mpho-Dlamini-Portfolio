@@ -440,13 +440,60 @@ export function migrateLegacyStorageIfNeeded(): void {
 /* Multi-CV Career Profiles                                                   */
 /* -------------------------------------------------------------------------- */
 
+function isUntouchedLegacyStarterProfile(profile: CareerProfile): boolean {
+  return (
+    !profile.cvFileName &&
+    !profile.cvText.trim() &&
+    profile.skills.length === 0 &&
+    !profile.fullName.trim() &&
+    !profile.email.trim() &&
+    !profile.qualification.trim()
+  );
+}
+
 export function loadCareerProfiles(): CareerProfile[] {
   migrateLegacyStorageIfNeeded();
   const stored = readJson<CareerProfile[]>('local', STORAGE_KEYS.profiles, []);
   if (!Array.isArray(stored) || stored.length === 0) {
     return STARTER_BLANK_PROFILES.map((p) => ({ ...p, updatedAtIso: new Date().toISOString() }));
   }
-  return stored;
+
+  // Upgrade untouched legacy IT-focused starter tabs from earlier versions without losing any user-edited profile
+  let changed = false;
+  const cleaned = stored.map((p) => {
+    if (!isUntouchedLegacyStarterProfile(p)) return p;
+    if (p.id === 'default-it-dev') {
+      changed = true;
+      return {
+        ...p,
+        id: 'default-everyday-trades',
+        label: 'Healthcare, Retail & Trades',
+        kind: 'trades-logistics' as const,
+        targetRoles: [],
+      };
+    }
+    if (p.id === 'default-support' && p.label === 'Technical Support & QA') {
+      changed = true;
+      return {
+        ...p,
+        label: 'Customer Care, Admin & Ops',
+        targetRoles: [],
+      };
+    }
+    if (
+      p.id === 'default-general' &&
+      (p.label === 'General / Multi-Track' || p.label === 'General Career')
+    ) {
+      changed = true;
+      return { ...p, label: 'My Career Profile' };
+    }
+    return p;
+  });
+
+  if (changed) {
+    saveCareerProfiles(cleaned);
+  }
+  return cleaned;
 }
 
 export function saveCareerProfiles(profiles: CareerProfile[]): void {

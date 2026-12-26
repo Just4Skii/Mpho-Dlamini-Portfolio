@@ -342,10 +342,15 @@ export interface FilterState {
 /* -------------------------------------------------------------------------- */
 
 export type CareerProfileKind =
-  | 'it-dev'
-  | 'support-ops'
-  | 'graduate-bursary'
   | 'general'
+  | 'graduate-bursary'
+  | 'support-ops'
+  | 'healthcare'
+  | 'finance-business'
+  | 'hospitality-retail'
+  | 'trades-logistics'
+  | 'education-public'
+  | 'it-dev'
   | 'custom';
 
 /**

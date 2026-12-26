@@ -39,8 +39,13 @@ interface SmartRecruitersResponse {
 export const VERIFIED_SMARTRECRUITERS_COMPANIES = [
   'StandardBankGroup',
   'OUTsurance',
-  'Wise',
+  'Accor',
+  'Sodexo',
+  'Eurofins',
+  'Securitas',
+  'AveryDennison',
   'BoschGroup',
+  'Wise',
   'Canva',
 ];
 
