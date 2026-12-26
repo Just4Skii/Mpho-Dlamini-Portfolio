@@ -134,5 +134,38 @@ describe('Career Profile Switcher, Listing Counts, and Landing Page UX', () => {
     await waitFor(() => {
       expect(screen.getByText('Remote Customer Support Specialist')).toBeTruthy();
     });
+
+    // 1. No fake match percentage shown when no CV/profile is configured
+    expect(document.body.textContent ?? '').not.toMatch(/\d+%\s*match/i);
+
+    // 2. Job details drawer opens, focuses inside, and Escape closes it
+    fireEvent.click(screen.getByText('Remote Customer Support Specialist'));
+    await waitFor(() => {
+      expect(screen.getByRole('dialog', { name: /Opportunity Intelligence for Remote Customer Support Specialist/i })).toBeTruthy();
+    });
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: /Opportunity Intelligence for Remote Customer Support Specialist/i })).toBeNull();
+    });
+
+    // 3. Navigating between screens pushes browser history so Back works
+    const pushSpy = vi.spyOn(window.history, 'pushState');
+    fireEvent.click(screen.getByRole('button', { name: /How HuntGrid works/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Three simple steps from search to application/i)).toBeTruthy();
+    });
+    expect(pushSpy).toHaveBeenCalled();
+  });
+
+  it('shows one coherent offline message without contradictory filter or updated-today text when job sites are unreachable', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('Offline', { status: 503 }));
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: /Could not reach job websites right now/i })).toBeTruthy();
+    });
+    const bodyText = document.body.textContent ?? '';
+    expect(bodyText).not.toContain('0 open opportunities');
+    expect(bodyText).not.toContain('No jobs or bursaries match your current filters');
   });
 });

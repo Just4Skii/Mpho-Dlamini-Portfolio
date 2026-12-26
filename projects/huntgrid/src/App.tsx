@@ -78,6 +78,7 @@ import {
   type HuntGridNavRoute,
 } from './components/ui/NavigationShell';
 import { ProfileSwitcherPopover } from './components/ui/ProfileSwitcherPopover';
+import { isCareerProfileConfigured } from './utils/profileHelpers';
 
 const LandingView = lazy(() =>
   import('./components/LandingView').then((m) => ({ default: m.LandingView }))
@@ -357,6 +358,7 @@ export function App() {
 
   const liveAbortRef = useRef<AbortController | null>(null);
   const orchestratorRef = useRef(new HuntGridSwarmOrchestrator());
+  const lastCommittedRouteRef = useRef<HuntGridNavRoute>(initialUrlState.route);
 
   const activeProfile = useMemo(
     () =>
@@ -366,18 +368,31 @@ export function App() {
     [profiles, preferences.activeProfileId]
   );
 
+  const hasConfiguredProfile = useMemo(
+    () => isCareerProfileConfigured(activeProfile),
+    [activeProfile]
+  );
+
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const nextSearch = buildSearchStringFromState(activeRoute, filters);
+    const routeChanged = lastCommittedRouteRef.current !== activeRoute;
+    lastCommittedRouteRef.current = activeRoute;
+
     if (window.location.search !== nextSearch) {
       const nextUrl = `${window.location.pathname}${nextSearch}${window.location.hash}`;
-      window.history.replaceState(null, '', nextUrl);
+      if (routeChanged) {
+        window.history.pushState({ route: activeRoute }, '', nextUrl);
+      } else {
+        window.history.replaceState({ route: activeRoute }, '', nextUrl);
+      }
     }
   }, [activeRoute, filters]);
 
   useEffect(() => {
     const onPopState = () => {
       const parsed = parseStateFromUrl(preferences.targetCurrency);
+      lastCommittedRouteRef.current = parsed.route;
       setActiveRoute(parsed.route);
       setFilters(parsed.filters);
       setSearchDraft(parsed.filters.query);
@@ -989,6 +1004,8 @@ export function App() {
                   <span>
                     {isLoadingLive ? (
                       <strong>Looking for open jobs and bursaries...</strong>
+                    ) : okSourceCount === 0 && allAuditedOpportunities.length === 0 ? (
+                      <strong>Could not reach job websites right now</strong>
                     ) : rankedDiscoveryResults.length === 0 && allAuditedOpportunities.length > 0 ? (
                       <>
                         <strong className="tabular">0</strong> matching results ·{' '}
@@ -1046,7 +1063,9 @@ export function App() {
 
           {/* 3. Single-Column Classic Classifieds Board */}
           <div className="page-container">
-            {!isLoadingLive && okSourceCount === 0 && userSubmitted.length === 0 && (
+            {!isLoadingLive &&
+              okSourceCount === 0 &&
+              allAuditedOpportunities.length > 0 && (
               <div
                 style={{
                   marginBottom: '18px',
@@ -1124,54 +1143,80 @@ export function App() {
                 </p>
               </Sheet>
             ) : rankedDiscoveryResults.length === 0 ? (
-              <EmptyState
-                icon={<Search size={22} />}
-                title="No jobs or bursaries match your current filters"
-                description={
-                  allAuditedOpportunities.length > 0
-                    ? `${allAuditedOpportunities.length} opportunities are available across HuntGrid, but none match your current filters. Try clearing your category or country filter, or add a listing link manually.`
-                    : 'No live listings are loaded yet. Check live sources or add a job or bursary link manually.'
-                }
-                action={
-                  <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', justifyContent: 'center' }}>
-                    <button
-                      type="button"
-                      className="btn-primary"
-                      onClick={() => {
-                        const reset = {
-                          ...DEFAULT_FILTER_STATE,
-                          targetCurrency: preferences.targetCurrency,
-                        };
-                        setFilters(reset);
-                        setSearchDraft('');
-                        setLensMode('all');
-                      }}
-                    >
-                      {allAuditedOpportunities.length > 0
-                        ? `Show all ${allAuditedOpportunities.length} opportunities`
-                        : 'Clear all filters'}
-                    </button>
-                    {filters.country !== 'All' && (
+              okSourceCount === 0 && allAuditedOpportunities.length === 0 ? (
+                <EmptyState
+                  icon={<AlertTriangle size={22} />}
+                  title="Could not reach job websites right now"
+                  description="Your connection may be offline or public job websites are temporarily unreachable. HuntGrid never substitutes fake listings — try refreshing, checking sources, or adding a job link manually."
+                  action={
+                    <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', justifyContent: 'center' }}>
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        onClick={() => void refreshLiveFeeds()}
+                      >
+                        Try again
+                      </button>
                       <button
                         type="button"
                         className="btn-secondary"
-                        onClick={() =>
-                          setFilters((f) => ({ ...f, country: 'All', region: 'All' }))
-                        }
+                        onClick={() => setActiveRoute('sources')}
                       >
-                        Try Any country
+                        Check sources or add a link
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      onClick={() => setActiveRoute('sources')}
-                    >
-                      Add a link manually
-                    </button>
-                  </div>
-                }
-              />
+                    </div>
+                  }
+                />
+              ) : (
+                <EmptyState
+                  icon={<Search size={22} />}
+                  title="No jobs or bursaries match your current filters"
+                  description={
+                    allAuditedOpportunities.length > 0
+                      ? `${allAuditedOpportunities.length} opportunities are available across HuntGrid, but none match your current filters. Try clearing your category or country filter, or add a listing link manually.`
+                      : 'No live listings are loaded yet. Check live sources or add a job or bursary link manually.'
+                  }
+                  action={
+                    <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', justifyContent: 'center' }}>
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        onClick={() => {
+                          const reset = {
+                            ...DEFAULT_FILTER_STATE,
+                            targetCurrency: preferences.targetCurrency,
+                          };
+                          setFilters(reset);
+                          setSearchDraft('');
+                          setLensMode('all');
+                        }}
+                      >
+                        {allAuditedOpportunities.length > 0
+                          ? `Show all ${allAuditedOpportunities.length} opportunities`
+                          : 'Clear all filters'}
+                      </button>
+                      {filters.country !== 'All' && (
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          onClick={() =>
+                            setFilters((f) => ({ ...f, country: 'All', region: 'All' }))
+                          }
+                        >
+                          Try Any country
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => setActiveRoute('sources')}
+                      >
+                        Add a link manually
+                      </button>
+                    </div>
+                  }
+                />
+              )
             ) : (
               <section
                 className="classifieds-board"
@@ -1186,7 +1231,11 @@ export function App() {
                   <OpportunityCard
                     key={opportunity.id}
                     opportunity={opportunity}
-                    match={computeExplainableMatch(opportunity, activeProfile)}
+                    match={
+                      hasConfiguredProfile
+                        ? computeExplainableMatch(opportunity, activeProfile)
+                        : undefined
+                    }
                     targetCurrency={filters.targetCurrency}
                     tracked={tracked[opportunity.id]}
                     onSelectRow={(opp) => setSelectedOppModal(opp)}

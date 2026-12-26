@@ -19,6 +19,7 @@ import type {
 } from '../types';
 import { OpportunityCard } from './OpportunityCard';
 import { EmptyState, SectionHeader, Sheet } from './ui/EditorialPrimitives';
+import { isCareerProfileConfigured } from '../utils/profileHelpers';
 
 export interface AiScavengerViewProps {
   filters: FilterState;
@@ -384,7 +385,11 @@ export function AiScavengerView({
               <OpportunityCard
                 key={opportunity.id}
                 opportunity={opportunity}
-                match={computeExplainableMatch(opportunity, activeProfile)}
+                match={
+                  isCareerProfileConfigured(activeProfile)
+                    ? computeExplainableMatch(opportunity, activeProfile)
+                    : undefined
+                }
                 targetCurrency={filters.targetCurrency}
                 tracked={tracked[opportunity.id]}
                 onOpenDetail={onOpenOpportunity}

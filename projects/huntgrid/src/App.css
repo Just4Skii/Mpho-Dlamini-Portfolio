@@ -410,6 +410,12 @@
 }
 
 @media (max-width: 640px) {
+  .search-header-band {
+    padding: 18px 0 20px;
+  }
+  .sky-wayfinding-band {
+    padding: 12px 0;
+  }
   .profile-popover {
     left: 0;
     right: 0;
