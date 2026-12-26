@@ -1,4 +1,4 @@
-/**
+﻿/**
  * HuntGrid Multi-Provider BYOK AI Router
  *
  * Supports Google Gemini, OpenAI, and OpenRouter across all 5 specialist AI roles:
@@ -35,6 +35,8 @@ import type {
 } from '../types';
 import { CV_TEMPLATES, type CvJob, type CvTemplateId } from './cvDocx';
 import { extractStructuredCvFields } from './cvParser';
+import { buildLocalSummaryDraft, suggestSkillsForJobTitle } from './cvStudioEngine';
+import type { CvDraft } from './storage';
 import {
   loadAiControlCenterState,
   saveAiControlCenterState,
@@ -632,7 +634,7 @@ async function executeRoutedAiTask<T>(params: {
     }
 
     const msg = err instanceof Error ? err.message : 'Unknown provider error';
-    // Never silently switch to another paid model or provider — always notify explicitly!
+    // Never silently switch to another paid model or provider â€” always notify explicitly!
     return finishWithLocal(
       'fallback',
       `${assignment.provider.toUpperCase()} (${assignment.model}) failed (${msg}). Did not switch paid models automatically; fell back to local deterministic mode.`
@@ -663,7 +665,7 @@ const COUNTRY_KEYWORDS: ReadonlyArray<{ code: CountryCode | 'REMOTE_WORLDWIDE'; 
   },
   {
     code: 'DE',
-    keywords: ['germany', 'deutschland', 'berlin', 'munich', 'münchen', 'hamburg', 'frankfurt'],
+    keywords: ['germany', 'deutschland', 'berlin', 'munich', 'mÃ¼nchen', 'hamburg', 'frankfurt'],
   },
   {
     code: 'AU',
@@ -991,7 +993,7 @@ export async function runCoverLetterTask(params: {
 
     return `Dear ${opportunity.organization} Hiring Team,
 
-I am applying for the ${opportunity.title} opportunity (${opportunity.countryName ?? 'Remote'} — ${opportunity.workMode}). ${qualLine}${
+I am applying for the ${opportunity.title} opportunity (${opportunity.countryName ?? 'Remote'} â€” ${opportunity.workMode}). ${qualLine}${
       matched ? `My practical background includes ${matched}. ` : ''
     }${portfolioLine}I would welcome the chance to discuss how I can contribute to your team.
 
@@ -1263,6 +1265,7 @@ export async function runDeepCvOcrAndAutofillTask(params: {
   });
 }
 
+
 export interface AiCvDraftResult {
   summary: string;
   jobs: CvJob[];
@@ -1338,6 +1341,194 @@ export async function runAiCvDraftAssistantTask(params: {
       };
     },
     buildLocalFallback,
+  });
+}
+
+/* -------------------------------------------------------------------------- */
+/* 6-Mode AI Rewrite ("Write for me" + Impact / Results / Shorter / etc.)     */
+/* -------------------------------------------------------------------------- */
+
+export type CvRewriteMode =
+  | 'write-for-me'
+  | 'impact'
+  | 'results'
+  | 'shorter'
+  | 'grammar'
+  | 'confident';
+
+export const CV_REWRITE_OPTIONS: ReadonlyArray<{
+  mode: CvRewriteMode;
+  label: string;
+  description: string;
+}> = [
+  { mode: 'impact', label: 'Rewrite for impact', description: 'Stronger action verbs & clarity' },
+  { mode: 'results', label: 'Highlight measurable results', description: 'Outcome-focused phrasing without inventing stats' },
+  { mode: 'shorter', label: 'Make it shorter', description: 'Tight, scannable recruiter phrasing' },
+  { mode: 'grammar', label: 'Fix spelling & grammar', description: 'Clean polish while keeping your voice' },
+  { mode: 'confident', label: 'More confident tone', description: 'Direct, professional phrasing' },
+  { mode: 'write-for-me', label: 'Start over from my details', description: 'Fresh draft built strictly from your entered info' },
+];
+
+export async function runAiCvRewriteTask(params: {
+  mode: CvRewriteMode;
+  fieldType: 'work' | 'education' | 'summary';
+  currentText: string;
+  contextTitle?: string;
+  contextOrganization?: string;
+  desiredJobTitle?: string;
+  profile: CareerProfile;
+  draft?: CvDraft;
+  state?: AiControlCenterState;
+  signal?: AbortSignal;
+  onStateChange?: (next: AiControlCenterState) => void;
+}): Promise<AiTaskResult<string>> {
+  const {
+    mode,
+    fieldType,
+    currentText,
+    contextTitle = '',
+    contextOrganization = '',
+    desiredJobTitle = '',
+    profile,
+    draft,
+  } = params;
+
+  const modeInstruction: Record<CvRewriteMode, string> = {
+    'write-for-me':
+      fieldType === 'summary'
+        ? 'Write a concise, genuine 2â€“3 sentence professional CV summary (200â€“380 characters) using ONLY the candidate details provided.'
+        : fieldType === 'education'
+        ? 'Write 2 concise lines summarizing the qualification and relevant coursework or strengths mentioned. Never invent grades or subjects not provided.'
+        : 'Write 3â€“4 clean bullet points (prefixed with "â€¢ ") describing realistic day-to-day responsibilities for this role based strictly on the job title, employer, and notes given. Never fabricate specific percentages or revenue numbers.',
+    impact:
+      'Rewrite the text with stronger, clear action verbs and crisp scannable structure while preserving every factual detail.',
+    results:
+      'Rewrite to emphasize concrete outcomes and value delivered. Never invent numbers; if the user did not supply a metric, keep the outcome qualitative or mark optional placeholders like [number] only where helpful.',
+    shorter:
+      'Condense the text by ~35% into tighter, punchier recruiter-friendly phrasing without losing key facts.',
+    grammar:
+      'Fix spelling, punctuation, capitalization, and grammar cleanly while keeping the userâ€™s original wording and facts intact.',
+    confident:
+      'Rewrite in a clear, direct, confident professional tone without exaggerating or inventing credentials.',
+  };
+
+  const buildLocalFallback = (): string => {
+    const cleaned = currentText.trim();
+    if (fieldType === 'summary' && (mode === 'write-for-me' || !cleaned)) {
+      return buildLocalSummaryDraft(profile, draft ?? { experience: '', education: '', desiredJobTitle });
+    }
+    if (!cleaned) {
+      if (fieldType === 'work') {
+        const roleLabel = contextTitle || desiredJobTitle || 'team member';
+        const orgLabel = contextOrganization ? ` at ${contextOrganization}` : '';
+        return `â€¢ Carried out daily ${roleLabel} responsibilities${orgLabel} reliably and accurately.\nâ€¢ Assisted customers, colleagues, and supervisors with clear communication.\nâ€¢ Maintained clean, organised work standards and met daily schedules.`;
+      }
+      if (fieldType === 'education') {
+        const qual = contextTitle || profile.qualification || 'qualification';
+        return `Completed ${qual}${contextOrganization ? ` at ${contextOrganization}` : ''}, building practical foundational knowledge and disciplined study habits.`;
+      }
+      return buildLocalSummaryDraft(profile, draft ?? { experience: '', education: '', desiredJobTitle });
+    }
+    if (mode === 'shorter') {
+      return cleaned.split('\n').slice(0, 3).map((l) => l.trim()).join('\n').slice(0, 260);
+    }
+    // Simple local polish: tidy whitespace and capitalize first letter of lines
+    return cleaned
+      .split('\n')
+      .map((line) => {
+        const t = line.trim().replace(/[ \t]{2,}/g, ' ');
+        return t ? t.charAt(0).toUpperCase() + t.slice(1) : '';
+      })
+      .join('\n');
+  };
+
+  return executeRoutedAiTask<string>({
+    role: 'cover-letter',
+    state: params.state,
+    signal: params.signal,
+    onStateChange: params.onStateChange,
+    maxTokens: 320,
+    temperature: mode === 'grammar' ? 0.1 : 0.35,
+    systemPrompt: `You are an honest CV writing assistant helping everyday job seekers across all industries. ${modeInstruction[mode]} Return ONLY the final text (no preamble, no markdown code fences, no quotes around the whole answer).`,
+    userPrompt: [
+      `Field: ${fieldType}`,
+      desiredJobTitle ? `Desired job title: ${desiredJobTitle}` : null,
+      contextTitle ? `Role / Qualification: ${contextTitle}` : null,
+      contextOrganization ? `Employer / Institution: ${contextOrganization}` : null,
+      profile.skills.length > 0 ? `Candidate skills: ${profile.skills.slice(0, 10).join(', ')}` : null,
+      draft?.jobs && draft.jobs.length > 0 && fieldType === 'summary'
+        ? `Work history: ${draft.jobs
+            .filter((j) => j.title || j.employer)
+            .map((j) => `${j.title} at ${j.employer}`.trim())
+            .join('; ')}`
+        : null,
+      currentText.trim() ? `Current text:\n${currentText.trim()}` : 'Current text: (empty â€” write an honest starter draft)',
+    ]
+      .filter(Boolean)
+      .join('\n'),
+    parseLiveOutput: (raw) => raw.replace(/^["']|["']$/g, '').trim(),
+    buildLocalFallback,
+  });
+}
+
+/**
+ * Suggests 8 role-specific skills for a user's Desired Job Title ("Often asked for <Role>").
+ * Uses BYOK AI when connected, falling back instantly to local role presets when keyless.
+ */
+export async function runAiSuggestSkillsTask(params: {
+  desiredJobTitle: string;
+  category: CareerProfileKind;
+  existingSkills: string[];
+  state?: AiControlCenterState;
+  signal?: AbortSignal;
+  onStateChange?: (next: AiControlCenterState) => void;
+}): Promise<AiTaskResult<string[]>> {
+  const localSuggestions = () =>
+    suggestSkillsForJobTitle(params.desiredJobTitle, params.category, params.existingSkills);
+
+  if (!params.desiredJobTitle.trim()) {
+    const state = params.state ?? loadAiControlCenterState();
+    return {
+      data: localSuggestions(),
+      mode: 'local-deterministic',
+      status: 'fallback',
+      providerUsed: 'local-deterministic',
+      modelUsed: 'huntgrid-local-deterministic',
+      notification: null,
+      aborted: false,
+      updatedState: state,
+    };
+  }
+
+  return executeRoutedAiTask<string[]>({
+    role: 'query-expansion',
+    state: params.state,
+    signal: params.signal,
+    onStateChange: params.onStateChange,
+    maxTokens: 160,
+    temperature: 0.25,
+    systemPrompt:
+      'Suggest 8 practical, concise skills employers commonly look for in the given job title (any industry: retail, healthcare, trades, finance, admin, hospitality, education, tech). Return ONLY a JSON array of 8 short skill strings.',
+    userPrompt: `Desired job title: "${params.desiredJobTitle.trim()}"\nAlready added skills (exclude these): ${params.existingSkills.join(', ') || 'None'}`,
+    parseLiveOutput: (rawText) => {
+      try {
+        const cleaned = rawText.replace(/```json|```/gi, '').trim();
+        const arr = JSON.parse(cleaned) as unknown;
+        if (Array.isArray(arr)) {
+          const existingLower = new Set(params.existingSkills.map((s) => s.toLowerCase()));
+          const parsed = arr
+            .filter((x): x is string => typeof x === 'string')
+            .map((s) => s.trim())
+            .filter((s) => s.length > 0 && !existingLower.has(s.toLowerCase()))
+            .slice(0, 8);
+          if (parsed.length > 0) return parsed;
+        }
+      } catch {
+        // Fallback below
+      }
+      return localSuggestions();
+    },
+    buildLocalFallback: localSuggestions,
   });
 }
 

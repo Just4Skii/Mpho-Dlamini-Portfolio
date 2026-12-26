@@ -1134,27 +1134,78 @@ export function deleteCareerProfilesAndHistoryOnly(): void {
 export interface CvBuilderJobDraft {
   title: string;
   employer: string;
+  location?: string;
   dates: string;
+  current?: boolean;
   duties: string;
 }
 
+export interface CvEducationDraft {
+  degree: string;
+  institution: string;
+  location?: string;
+  dates: string;
+  summary: string;
+}
+
+export interface CvExtraSectionDraft {
+  id: string;
+  kind: 'certificates' | 'courses' | 'internships' | 'volunteering' | 'hobbies' | 'references' | 'custom';
+  title: string;
+  content: string;
+  availableUponRequest?: boolean;
+}
+
+export interface CvDesignPreferences {
+  templateId: 'classic' | 'modern' | 'graduate' | 'us' | 'uk' | 'au' | 'de';
+  accentColor?: string;
+  fontFamily?: string;
+  fontSizeStep?: 1 | 2 | 3 | 4 | 5;
+}
+
+export interface CvMoreDetailsDraft {
+  street?: string;
+  postalCode?: string;
+  nationality?: string;
+  dateOfBirth?: string;
+  drivingLicense?: string;
+}
+
 export interface CvDraft {
+  desiredJobTitle?: string;
+  photoDataUrl?: string;
+  moreDetails?: CvMoreDetailsDraft;
   experience: string;
   education: string;
+  educationItems?: CvEducationDraft[];
   summary?: string;
   references?: string;
   jobs?: CvBuilderJobDraft[];
+  skillLevels?: Record<string, string>;
+  languageLevels?: Record<string, string>;
+  extraSections?: CvExtraSectionDraft[];
+  design?: CvDesignPreferences;
+  completedWizard?: boolean;
 }
 
 export function loadCvDraft(profileId: string): CvDraft {
   const map = readJson<Record<string, CvDraft>>('local', STORAGE_KEYS.cvBuilder, {});
   const entry = map[profileId];
   return {
+    desiredJobTitle: entry?.desiredJobTitle ?? '',
+    photoDataUrl: entry?.photoDataUrl ?? '',
+    moreDetails: entry?.moreDetails ?? {},
     experience: entry?.experience ?? '',
     education: entry?.education ?? '',
+    educationItems: Array.isArray(entry?.educationItems) ? entry.educationItems : undefined,
     summary: entry?.summary ?? '',
     references: entry?.references ?? '',
     jobs: Array.isArray(entry?.jobs) ? entry.jobs : undefined,
+    skillLevels: entry?.skillLevels ?? {},
+    languageLevels: entry?.languageLevels ?? {},
+    extraSections: Array.isArray(entry?.extraSections) ? entry.extraSections : [],
+    design: entry?.design,
+    completedWizard: Boolean(entry?.completedWizard),
   };
 }
 
