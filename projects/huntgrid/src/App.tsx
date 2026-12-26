@@ -88,7 +88,11 @@ import {
   DEFAULT_FILTER_STATE,
   createBlankCareerProfile,
 } from './data/demoFixtures';
-import { fetchAllLiveSources } from './integrations/jobs';
+import {
+  fetchAdzunaJobs,
+  fetchAllLiveSources,
+  fetchRemotiveJobs,
+} from './integrations/jobs';
 import { SOURCE_REGISTRY } from './integrations/source-registry/registry';
 import { refreshLiveExchangeRates } from './services/currency';
 import {
@@ -256,7 +260,7 @@ function buildSearchStringFromState(
 }
 
 function inferQuickLens(filters: FilterState): QuickLensId {
-  if (filters.workMode === 'remote-worldwide' && filters.category === 'All') {
+  if (filters.workMode.startsWith('remote') && filters.category === 'All') {
     return 'remote';
   }
   if (filters.category === 'Job') return 'jobs';
@@ -276,6 +280,7 @@ function inferQuickLens(filters: FilterState): QuickLensId {
 
 function countActiveAdvancedFilters(filters: FilterState): number {
   let count = 0;
+  if (filters.category !== 'All') count += 1;
   if (filters.region !== 'All') count += 1;
   if (filters.workMode !== 'All') count += 1;
   if (filters.experienceLevel !== 'All') count += 1;
@@ -555,6 +560,25 @@ export function App() {
     [allAuditedOpportunities]
   );
 
+  const activeSourceOptions = useMemo(() => {
+    const byId = new Map<string, { id: string; name: string; count: number }>();
+    for (const opp of allAuditedOpportunities) {
+      const id = opp.provenance.sourceId;
+      const existing = byId.get(id);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        const regName = SOURCE_REGISTRY.find((s) => s.id === id)?.name;
+        byId.set(id, {
+          id,
+          name: regName || opp.provenance.sourceName || id,
+          count: 1,
+        });
+      }
+    }
+    return Array.from(byId.values()).sort((a, b) => b.count - a.count);
+  }, [allAuditedOpportunities]);
+
   const rankedDiscoveryResults = useMemo(() => {
     const baseRanked = filterAndRankOpportunities({
       opportunities: allAuditedOpportunities,
@@ -752,15 +776,15 @@ export function App() {
     if (lens === 'all') {
       setFilters((f) => ({ ...f, category: 'All', workMode: 'All' }));
     } else if (lens === 'jobs') {
-      setFilters((f) => ({ ...f, category: 'Job' }));
+      setFilters((f) => ({ ...f, category: 'Job', workMode: 'All' }));
     } else if (lens === 'remote') {
       setFilters((f) => ({ ...f, category: 'All', workMode: 'All' }));
     } else if (lens === 'internships-grads') {
-      setFilters((f) => ({ ...f, category: 'All' }));
+      setFilters((f) => ({ ...f, category: 'All', workMode: 'All' }));
     } else if (lens === 'bursaries-scholarships') {
-      setFilters((f) => ({ ...f, category: 'All' }));
+      setFilters((f) => ({ ...f, category: 'All', workMode: 'All' }));
     } else if (lens === 'freelance') {
-      setFilters((f) => ({ ...f, category: 'Freelance' }));
+      setFilters((f) => ({ ...f, category: 'Freelance', workMode: 'All' }));
     }
   };
 
@@ -774,10 +798,45 @@ export function App() {
       country: next.country,
       resultCount: rankedDiscoveryResults.length,
     });
+    // Quietly fetch additional keyword matches from query-capable live APIs without blocking or wiping results
     if (cleanedQuery.length >= 2) {
-      void refreshLiveFeeds(cleanedQuery);
+      const targetCountry: CountryCode =
+        next.country !== 'All' && next.country !== 'REMOTE_WORLDWIDE'
+          ? next.country
+          : 'ZA';
+      const backgroundTasks = [fetchRemotiveJobs({ query: cleanedQuery, limit: 25 })];
+      if (adzunaCreds.appId && adzunaCreds.appKey) {
+        backgroundTasks.push(
+          fetchAdzunaJobs({
+            credentials: { appId: adzunaCreds.appId, appKey: adzunaCreds.appKey },
+            countryCode: targetCountry,
+            query: cleanedQuery,
+            resultsPerPage: 20,
+          })
+        );
+      }
+      void Promise.allSettled(backgroundTasks).then((settled) => {
+        const extra: Opportunity[] = [];
+        for (const outcome of settled) {
+          if (outcome.status === 'fulfilled' && outcome.value.opportunities.length > 0) {
+            extra.push(...outcome.value.opportunities);
+          }
+        }
+        if (extra.length > 0) {
+          setLiveRawOpportunities((prev) => [...extra, ...prev]);
+        }
+      });
     }
   };
+
+  useEffect(() => {
+    if (!filterDrawerOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setFilterDrawerOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [filterDrawerOpen]);
 
   const activeByokProvider = aiState.assignments['search-intent'].provider;
   const hasLiveAiKey = aiState.keys[activeByokProvider].apiKey.trim().length >= 8;
@@ -1103,6 +1162,179 @@ export function App() {
               </div>
             )}
 
+            {/* Active Filter Chips Bar (Always shows what is filtering results) */}
+            {(filters.query.trim() ||
+              filters.country !== 'All' ||
+              filters.region !== 'All' ||
+              filters.category !== 'All' ||
+              lensMode !== 'all' ||
+              filters.workMode !== 'All' ||
+              filters.experienceLevel !== 'All' ||
+              filters.sourceId !== 'All' ||
+              filters.minAnnualCompensationTarget > 0 ||
+              filters.disabilityFriendlyOnly ||
+              filters.visaSponsorshipOnly) && (
+              <div
+                aria-label="Active search filters"
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  gap: '7px',
+                  alignItems: 'center',
+                  marginBottom: '14px',
+                }}
+              >
+                <span style={{ fontSize: '13px', fontWeight: 700, color: 'var(--ink-secondary)' }}>
+                  Active filters:
+                </span>
+                {filters.query.trim() && (
+                  <button
+                    type="button"
+                    className="chip active"
+                    onClick={() => {
+                      setSearchDraft('');
+                      setFilters((f) => ({ ...f, query: '' }));
+                    }}
+                  >
+                    <span>Search: &ldquo;{filters.query.trim()}&rdquo;</span>
+                    <X size={12} aria-hidden="true" />
+                  </button>
+                )}
+                {filters.country !== 'All' && (
+                  <button
+                    type="button"
+                    className="chip active"
+                    onClick={() => setFilters((f) => ({ ...f, country: 'All', region: 'All' }))}
+                  >
+                    <span>
+                      {filters.country === 'REMOTE_WORLDWIDE'
+                        ? 'Remote Worldwide'
+                        : COUNTRIES.find((c) => c.code === filters.country)?.name || filters.country}
+                    </span>
+                    <X size={12} aria-hidden="true" />
+                  </button>
+                )}
+                {filters.region !== 'All' && (
+                  <button
+                    type="button"
+                    className="chip active"
+                    onClick={() => setFilters((f) => ({ ...f, region: 'All' }))}
+                  >
+                    <span>Region: {filters.region}</span>
+                    <X size={12} aria-hidden="true" />
+                  </button>
+                )}
+                {(filters.category !== 'All' || lensMode !== 'all') && (
+                  <button
+                    type="button"
+                    className="chip active"
+                    onClick={() => {
+                      setLensMode('all');
+                      setFilters((f) => ({ ...f, category: 'All' }));
+                    }}
+                  >
+                    <span>
+                      {filters.category !== 'All'
+                        ? `Type: ${filters.category}`
+                        : lensMode === 'remote'
+                        ? 'Remote'
+                        : lensMode === 'internships-grads'
+                        ? 'Internships & Grads'
+                        : lensMode === 'bursaries-scholarships'
+                        ? 'Bursaries & Scholarships'
+                        : lensMode}
+                    </span>
+                    <X size={12} aria-hidden="true" />
+                  </button>
+                )}
+                {filters.workMode !== 'All' && (
+                  <button
+                    type="button"
+                    className="chip active"
+                    onClick={() => setFilters((f) => ({ ...f, workMode: 'All' }))}
+                  >
+                    <span>Mode: {filters.workMode}</span>
+                    <X size={12} aria-hidden="true" />
+                  </button>
+                )}
+                {filters.experienceLevel !== 'All' && (
+                  <button
+                    type="button"
+                    className="chip active"
+                    onClick={() => setFilters((f) => ({ ...f, experienceLevel: 'All' }))}
+                  >
+                    <span>Level: {filters.experienceLevel}</span>
+                    <X size={12} aria-hidden="true" />
+                  </button>
+                )}
+                {filters.sourceId !== 'All' && (
+                  <button
+                    type="button"
+                    className="chip active"
+                    onClick={() => setFilters((f) => ({ ...f, sourceId: 'All' }))}
+                  >
+                    <span>
+                      Source:{' '}
+                      {activeSourceOptions.find((s) => s.id === filters.sourceId)?.name ||
+                        filters.sourceId}
+                    </span>
+                    <X size={12} aria-hidden="true" />
+                  </button>
+                )}
+                {filters.minAnnualCompensationTarget > 0 && (
+                  <button
+                    type="button"
+                    className="chip active"
+                    onClick={() =>
+                      setFilters((f) => ({ ...f, minAnnualCompensationTarget: 0 }))
+                    }
+                  >
+                    <span>
+                      Min: {filters.minAnnualCompensationTarget.toLocaleString()}{' '}
+                      {filters.targetCurrency}/yr
+                    </span>
+                    <X size={12} aria-hidden="true" />
+                  </button>
+                )}
+                {filters.disabilityFriendlyOnly && (
+                  <button
+                    type="button"
+                    className="chip active"
+                    onClick={() =>
+                      setFilters((f) => ({ ...f, disabilityFriendlyOnly: false }))
+                    }
+                  >
+                    <span>Disability-Inclusive</span>
+                    <X size={12} aria-hidden="true" />
+                  </button>
+                )}
+                {filters.visaSponsorshipOnly && (
+                  <button
+                    type="button"
+                    className="chip active"
+                    onClick={() => setFilters((f) => ({ ...f, visaSponsorshipOnly: false }))}
+                  >
+                    <span>Visa Sponsorship</span>
+                    <X size={12} aria-hidden="true" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  onClick={() => {
+                    setFilters({
+                      ...DEFAULT_FILTER_STATE,
+                      targetCurrency: preferences.targetCurrency,
+                    });
+                    setSearchDraft('');
+                    setLensMode('all');
+                  }}
+                >
+                  Clear all
+                </button>
+              </div>
+            )}
+
             {/* Saved Searches Strip */}
             {savedSearches.length > 0 && (
               <div
@@ -1285,8 +1517,13 @@ export function App() {
                   <FilterSidebar
                     filters={filters}
                     onChange={(next) => {
+                      const categoryChanged = next.category !== filters.category;
+                      const workModeChanged = next.workMode !== filters.workMode;
                       setFilters(next);
                       setSearchDraft(next.query);
+                      if (categoryChanged || workModeChanged) {
+                        setLensMode(inferQuickLens(next));
+                      }
                     }}
                     onReset={() => {
                       const reset = {
@@ -1298,6 +1535,7 @@ export function App() {
                       setLensMode('all');
                     }}
                     sources={SOURCE_REGISTRY}
+                    activeSourceOptions={activeSourceOptions}
                   />
                 </div>
               </div>

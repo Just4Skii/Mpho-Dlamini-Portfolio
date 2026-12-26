@@ -217,6 +217,93 @@ describe('4. Search word-start and all-words matching (filterAndRankOpportunitie
     });
     expect(germanMatches.map((r) => r.opportunity.id)).toEqual(['de-dev']);
   });
+
+  it('matches everyday plurals, hyphenated terms, and punctuation while keeping word-start matching strict', () => {
+    const bursary = makeOpp({
+      id: 'za-bursary',
+      category: 'Bursary',
+      title: '2026 Undergraduate Bursary Programme',
+      description: 'University funding for South African students.',
+    });
+    const nurse = makeOpp({
+      id: 'za-nurse',
+      category: 'Job',
+      title: 'Registered Nurse',
+      workMode: 'remote-country',
+      description: 'Telehealth nurse supporting clinics.',
+    });
+    const fullStack = makeOpp({
+      id: 'fs-role',
+      title: 'Full Stack Developer',
+      description: 'Build web apps.',
+    });
+    const profile = createBlankCareerProfile();
+
+    expect(
+      filterAndRankOpportunities({
+        opportunities: [bursary, nurse],
+        filters: { ...DEFAULT_FILTER_STATE, query: 'bursaries' },
+        profile,
+      }).map((r) => r.opportunity.id)
+    ).toEqual(['za-bursary']);
+
+    expect(
+      filterAndRankOpportunities({
+        opportunities: [bursary, nurse],
+        filters: { ...DEFAULT_FILTER_STATE, query: 'remote nurses' },
+        profile,
+      }).map((r) => r.opportunity.id)
+    ).toEqual(['za-nurse']);
+
+    expect(
+      filterAndRankOpportunities({
+        opportunities: [fullStack],
+        filters: { ...DEFAULT_FILTER_STATE, query: 'full-stack,' },
+        profile,
+      }).map((r) => r.opportunity.id)
+    ).toEqual(['fs-role']);
+  });
+
+  it('matches country aliases (UK, USA, Europe, South Africa) without conflating plain Worldwide', () => {
+    const ukRemote = makeOpp({
+      id: 'uk-remote',
+      countryCode: null,
+      countryName: null,
+      workMode: 'remote-country',
+      remoteEligibility: ['UK'],
+    });
+    const usaRemote = makeOpp({
+      id: 'usa-remote',
+      countryCode: null,
+      countryName: null,
+      workMode: 'remote-country',
+      remoteEligibility: ['USA'],
+    });
+    const worldwide = makeOpp({
+      id: 'global-remote',
+      countryCode: null,
+      countryName: null,
+      workMode: 'remote-worldwide',
+      remoteEligibility: ['Worldwide'],
+    });
+    const profile = createBlankCareerProfile();
+
+    expect(
+      filterAndRankOpportunities({
+        opportunities: [ukRemote, usaRemote, worldwide],
+        filters: { ...DEFAULT_FILTER_STATE, country: 'GB' },
+        profile,
+      }).map((r) => r.opportunity.id)
+    ).toEqual(['uk-remote']);
+
+    expect(
+      filterAndRankOpportunities({
+        opportunities: [ukRemote, usaRemote, worldwide],
+        filters: { ...DEFAULT_FILTER_STATE, country: 'US' },
+        profile,
+      }).map((r) => r.opportunity.id)
+    ).toEqual(['usa-remote']);
+  });
 });
 
 describe('5. Exchange rates live refresh, caching, and offline fallback', () => {

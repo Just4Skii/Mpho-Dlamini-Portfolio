@@ -13,11 +13,18 @@ import type {
   WorkMode,
 } from '../types';
 
+export interface ActiveSourceOption {
+  id: string;
+  name: string;
+  count: number;
+}
+
 export interface FilterSidebarProps {
   filters: FilterState;
   onChange: (next: FilterState) => void;
   onReset: () => void;
   sources: SourceRegistryEntry[];
+  activeSourceOptions?: ActiveSourceOption[];
 }
 
 const CATEGORIES: Array<OpportunityCategory | 'All'> = [
@@ -48,6 +55,7 @@ export function FilterSidebar({
   onChange,
   onReset,
   sources,
+  activeSourceOptions,
 }: FilterSidebarProps) {
   const activeCountry =
     filters.country !== 'All' && filters.country !== 'REMOTE_WORLDWIDE'
@@ -252,21 +260,27 @@ export function FilterSidebar({
           value={filters.sourceId}
           onChange={(e) => onChange({ ...filters, sourceId: e.target.value })}
         >
-          <option value="All">All Integrated &amp; User Sources</option>
-          {sources
-            .filter(
-              (s) =>
-                s.accessStatus === 'live-api' ||
-                s.accessStatus === 'live-ats-board' ||
-                s.accessStatus === 'awaiting-credentials' ||
-                s.accessStatus === 'rss-or-directory' ||
-                s.accessStatus === 'user-submitted'
-            )
-            .map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
+          <option value="All">All Live &amp; Saved Sources</option>
+          {activeSourceOptions && activeSourceOptions.length > 0
+            ? activeSourceOptions.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} ({s.count})
+                </option>
+              ))
+            : sources
+                .filter(
+                  (s) =>
+                    s.accessStatus === 'live-api' ||
+                    s.accessStatus === 'live-ats-board' ||
+                    s.accessStatus === 'awaiting-credentials' ||
+                    s.accessStatus === 'rss-or-directory' ||
+                    s.accessStatus === 'user-submitted'
+                )
+                .map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
         </select>
       </div>
 

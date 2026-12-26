@@ -364,8 +364,42 @@ function escapeSearchRegex(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+function normalizeSearchToken(raw: string): string {
+  // Trim surrounding punctuation while keeping technical symbols like C++, C#, .NET
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/^[^a-z0-9.+#]+|[^a-z0-9+#]+$/gi, '');
+}
+
+function buildStemmedWordVariants(word: string): string[] {
+  const variants = new Set<string>([word]);
+  // Support hyphenated/joined variants: "full-stack" <-> "full stack" & "fullstack"
+  if (word.includes('-')) {
+    variants.add(word.replace(/-/g, ' '));
+    variants.add(word.replace(/-/g, ''));
+  }
+  // Safe plural -> singular stems so "bursaries" matches "Bursary", "jobs" matches "Job",
+  // "internships" matches "Internship", "nurses" matches "Nurse", "drivers" matches "Driver"
+  if (word.length >= 5 && word.endsWith('ies')) {
+    variants.add(`${word.slice(0, -3)}y`);
+  } else if (
+    word.length >= 5 &&
+    /(?:ches|shes|xes|zes|ses)$/.test(word)
+  ) {
+    variants.add(word.slice(0, -2));
+  } else if (
+    word.length >= 4 &&
+    word.endsWith('s') &&
+    !/(?:ss|us|is)$/.test(word)
+  ) {
+    variants.add(word.slice(0, -1));
+  }
+  return Array.from(variants).filter((v) => v.length >= 2);
+}
+
 function matchesAtWordStart(haystack: string, word: string): boolean {
-  const trimmed = word.trim().toLowerCase();
+  const trimmed = normalizeSearchToken(word);
   if (!trimmed) return true;
   const escaped = escapeSearchRegex(trimmed);
   const startsAlphaNum = /^[a-z0-9]/i.test(trimmed);
@@ -373,6 +407,26 @@ function matchesAtWordStart(haystack: string, word: string): boolean {
     ? new RegExp(`(?<![a-z0-9])${escaped}`, 'i')
     : new RegExp(`(?<![a-z0-9+#.])${escaped}`, 'i');
   return rx.test(haystack);
+}
+
+const COUNTRY_FILTER_ALIASES: Record<string, readonly string[]> = {
+  ZA: ['south africa', 'za', 'rsa', 'africa'],
+  GB: ['united kingdom', 'uk', 'gb', 'britain', 'great britain', 'england', 'scotland', 'wales'],
+  US: ['united states', 'usa', 'us', 'u.s.', 'u.s.a.'],
+  CA: ['canada', 'ca'],
+  DE: ['germany', 'deutschland', 'de', 'dach', 'eu', 'europe'],
+  AU: ['australia', 'au', 'anz'],
+  NL: ['netherlands', 'holland', 'nederland', 'nl', 'eu', 'europe'],
+};
+
+function matchesCountryToken(text: string, alias: string): boolean {
+  const normalized = text.trim().toLowerCase();
+  if (!normalized) return false;
+  if (alias.length <= 3) {
+    const rx = new RegExp(`(?<![a-z0-9])${escapeSearchRegex(alias)}(?![a-z0-9])`, 'i');
+    return rx.test(normalized);
+  }
+  return normalized.includes(alias);
 }
 
 export function filterAndRankOpportunities(params: {
@@ -383,14 +437,21 @@ export function filterAndRankOpportunities(params: {
   const { opportunities, filters, profile } = params;
   const trimmedQuery = filters.query.trim();
   const rawWords = trimmedQuery
-    ? trimmedQuery.toLowerCase().split(/\s+/).filter(Boolean)
+    ? trimmedQuery
+        .toLowerCase()
+        .split(/\s+/)
+        .map(normalizeSearchToken)
+        .filter(Boolean)
     : [];
   const targetCountryCodes = filters.country === 'All' ? undefined : [filters.country];
-  // Build per-word synonym alternatives so EVERY user-typed word remains required,
+  // Build per-word synonym & singular/plural stem alternatives so EVERY user-typed word remains required,
   // while also allowing exact full-phrase multilingual translations (e.g. "Software Developer" -> "Softwareentwickler").
   const perWordAlternatives: string[][] = rawWords.map((word) => {
-    const expanded = expandMultilingualQueryTerms(word, targetCountryCodes);
-    return Array.from(new Set([word, ...expanded.map((t) => t.toLowerCase())]));
+    const stems = buildStemmedWordVariants(word);
+    const expanded = stems.flatMap((stem) =>
+      expandMultilingualQueryTerms(stem, targetCountryCodes)
+    );
+    return Array.from(new Set([...stems, ...expanded.map((t) => t.toLowerCase())]));
   });
   const fullPhraseTranslations =
     rawWords.length > 1
@@ -423,13 +484,21 @@ export function filterAndRankOpportunities(params: {
       if (opp.workMode !== 'remote-worldwide') return false;
     } else if (filters.country !== 'All') {
       const targetCfg = getCountryConfig(filters.country);
-      const targetNameLower = targetCfg?.name.toLowerCase() ?? filters.country.toLowerCase();
-      const matchesCountry = opp.countryCode === filters.country;
+      const aliases = COUNTRY_FILTER_ALIASES[filters.country] ?? [
+        targetCfg?.name.toLowerCase() ?? filters.country.toLowerCase(),
+        filters.country.toLowerCase(),
+      ];
+      const matchesCountryCode = opp.countryCode === filters.country;
+      const matchesCountryName = Boolean(
+        opp.countryName && aliases.some((a) => matchesCountryToken(opp.countryName!, a))
+      );
       const matchesRemoteEligibility = opp.remoteEligibility.some((r) => {
-        const rl = r.toLowerCase();
-        return rl.includes(targetNameLower) || rl === filters.country.toLowerCase();
+        const rl = r.trim().toLowerCase();
+        // Do not auto-treat generic "Worldwide" as a specific country match
+        if (rl === 'worldwide' || rl === 'anywhere' || rl === 'global') return false;
+        return aliases.some((a) => matchesCountryToken(rl, a));
       });
-      if (!matchesCountry && !matchesRemoteEligibility) return false;
+      if (!matchesCountryCode && !matchesCountryName && !matchesRemoteEligibility) return false;
     }
 
     if (filters.region !== 'All' && filters.region.trim() !== '') {
@@ -479,7 +548,7 @@ export function filterAndRankOpportunities(params: {
       const workModeText = opp.workMode.startsWith('remote')
         ? `remote work from home ${opp.workMode}`
         : opp.workMode;
-      const haystack = `${opp.title} ${opp.organization} ${opp.category} ${opp.description} ${opp.requiredSkills.join(' ')} ${opp.countryName ?? ''} ${opp.region ?? ''} ${opp.city ?? ''} ${workModeText}`;
+      const haystack = `${opp.title} ${opp.organization} ${opp.category} ${opp.description} ${opp.requiredSkills.join(' ')} ${opp.qualifications.join(' ')} ${opp.languages.join(' ')} ${opp.countryName ?? ''} ${opp.region ?? ''} ${opp.city ?? ''} ${opp.remoteEligibility.join(' ')} ${opp.provenance.sourceName} ${workModeText}`;
       const matchesAllUserWords = perWordAlternatives.every((alts) =>
         alts.some((alt) =>
           alt
