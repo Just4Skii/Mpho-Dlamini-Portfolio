@@ -28,6 +28,7 @@ on:
       - "stickerbridge-preview.*"
       - "skii-os-preview.*"
       - "eyes-on-fire-preview.*"
+      - "huntgrid-preview.*"
   workflow_dispatch:
 
 permissions:
@@ -56,6 +57,9 @@ jobs:
         run: npm ci || npm install
 
       - name: Build platform
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.HUNTGRID_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.HUNTGRID_SUPABASE_ANON_KEY }}
         run: npm run build
 
       - name: Publish built site into main (Pages branch model serves the repo root)

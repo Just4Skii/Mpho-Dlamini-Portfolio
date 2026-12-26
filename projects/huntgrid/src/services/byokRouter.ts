@@ -1,0 +1,897 @@
+/**
+ * HuntGrid Multi-Provider BYOK AI Router
+ *
+ * Supports Google Gemini, OpenAI, and OpenRouter across all 5 specialist AI roles:
+ * - search-intent (natural language -> FilterState sync)
+ * - query-expansion (Daily Hunt multilingual & synonym expansion)
+ * - cv-matching (explainable CV match narrative)
+ * - application-intelligence (evidence-grounded ATS & preparation summary)
+ * - cover-letter (human-approved cover note draft)
+ *
+ * Guarantees:
+ * - Session-only API key storage by default (explicit opt-in required for localStorage)
+ * - Strict call & estimated token budget caps
+ * - Explicit fallback notifications (never silently switches between paid providers/models)
+ * - AbortController cancellation support on every network call
+ * - Grounding guardrails: never invent listings, salaries, closing dates, or visa sponsorships
+ */
+
+import { getCountryConfig } from '../config/countries';
+import type {
+  AiAgentRole,
+  AiControlCenterState,
+  AiUsageRecord,
+  ApplicationIntelligenceReport,
+  ByokProvider,
+  CareerProfile,
+  CountryCode,
+  FilterState,
+  MatchExplanation,
+  Opportunity,
+  OpportunityCategory,
+  WorkMode,
+} from '../types';
+import {
+  loadAiControlCenterState,
+  saveAiControlCenterState,
+} from './storage';
+
+export interface DiscoveredModelInfo {
+  id: string;
+  label: string;
+  provider: ByokProvider;
+  contextWindow?: number;
+  isRecommended?: boolean;
+}
+
+export const BYOK_PRIVACY_NOTICE =
+  'Your API keys stay strictly in your browser and are sent only to the AI provider endpoint you choose. Keys default to session-only memory (cleared when this tab closes) unless you explicitly opt in to saving them in localStorage.';
+
+export const CURATED_PROVIDER_MODELS: Record<ByokProvider, DiscoveredModelInfo[]> = {
+  gemini: [
+    { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (Fast & Low Cost)', provider: 'gemini', isRecommended: true },
+    { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro (Deep Reasoning)', provider: 'gemini' },
+    { id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash', provider: 'gemini' },
+  ],
+  openai: [
+    { id: 'gpt-4o-mini', label: 'GPT-4o mini (Fast & Economical)', provider: 'openai', isRecommended: true },
+    { id: 'gpt-4.1-mini', label: 'GPT-4.1 mini', provider: 'openai' },
+    { id: 'gpt-4o', label: 'GPT-4o', provider: 'openai' },
+  ],
+  openrouter: [
+    { id: 'google/gemini-2.5-flash', label: 'Google: Gemini 2.5 Flash (via OpenRouter)', provider: 'openrouter', isRecommended: true },
+    { id: 'openai/gpt-4o-mini', label: 'OpenAI: GPT-4o mini (via OpenRouter)', provider: 'openrouter' },
+    { id: 'anthropic/claude-3.5-sonnet', label: 'Anthropic: Claude 3.5 Sonnet (via OpenRouter)', provider: 'openrouter' },
+    { id: 'meta-llama/llama-3.3-70b-instruct:free', label: 'Meta: Llama 3.3 70B Instruct (Free Tier)', provider: 'openrouter' },
+  ],
+};
+
+export interface AiTaskResult<T> {
+  data: T;
+  mode: 'live-byok' | 'local-deterministic';
+  status: 'success' | 'fallback' | 'budget-blocked' | 'missing-key' | 'disabled' | 'cancelled' | 'error';
+  providerUsed: ByokProvider | 'local-deterministic';
+  modelUsed: string;
+  notification: string | null;
+  aborted: boolean;
+  updatedState: AiControlCenterState;
+}
+
+const GROUNDING_SYSTEM_RULE =
+  'STRICT FACTUALITY RULE: Never invent job listings, employers, salaries, closing dates, visa sponsorships, or application stages. Use ONLY the verified data supplied in this prompt. State "Unknown" when a field is missing.';
+
+export function estimateTokenCount(text: string): number {
+  if (!text) return 0;
+  return Math.max(1, Math.ceil(text.length / 4));
+}
+
+function isAbortError(err: unknown): boolean {
+  return (
+    (err instanceof DOMException && err.name === 'AbortError') ||
+    (err instanceof Error && err.name === 'AbortError')
+  );
+}
+
+/**
+ * Discovers available models from provider endpoints when supported,
+ * gracefully falling back to curated defaults without breaking offline or keyless use.
+ */
+export async function discoverProviderModels(
+  provider: ByokProvider,
+  apiKey: string,
+  signal?: AbortSignal
+): Promise<{
+  models: DiscoveredModelInfo[];
+  source: 'live-api' | 'curated-default';
+  errorMessage: string | null;
+}> {
+  const trimmedKey = apiKey.trim();
+  const defaults = CURATED_PROVIDER_MODELS[provider];
+
+  if (provider !== 'openrouter' && trimmedKey.length < 8) {
+    return {
+      models: defaults,
+      source: 'curated-default',
+      errorMessage: null,
+    };
+  }
+
+  try {
+    if (provider === 'gemini') {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(trimmedKey)}`,
+        { method: 'GET', signal }
+      );
+      if (!res.ok) throw new Error(`Gemini models HTTP ${res.status}`);
+      const json = (await res.json()) as {
+        models?: Array<{
+          name?: string;
+          displayName?: string;
+          supportedGenerationMethods?: string[];
+          inputTokenLimit?: number;
+        }>;
+      };
+      const discovered = (json.models ?? [])
+        .filter((m) => m.supportedGenerationMethods?.includes('generateContent'))
+        .map((m) => {
+          const id = (m.name ?? '').replace(/^models\//, '');
+          return {
+            id,
+            label: m.displayName ? `${m.displayName} (${id})` : id,
+            provider: 'gemini' as const,
+            contextWindow: m.inputTokenLimit,
+          };
+        })
+        .filter((m) => m.id.startsWith('gemini'))
+        .slice(0, 20);
+
+      return {
+        models: discovered.length > 0 ? discovered : defaults,
+        source: discovered.length > 0 ? 'live-api' : 'curated-default',
+        errorMessage: null,
+      };
+    }
+
+    if (provider === 'openai') {
+      const res = await fetch('https://api.openai.com/v1/models', {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${trimmedKey}` },
+        signal,
+      });
+      if (!res.ok) throw new Error(`OpenAI models HTTP ${res.status}`);
+      const json = (await res.json()) as { data?: Array<{ id: string }> };
+      const discovered = (json.data ?? [])
+        .filter((m) => /^(gpt-|o1|o3|o4)/.test(m.id))
+        .sort((a, b) => a.id.localeCompare(b.id))
+        .slice(0, 25)
+        .map((m) => ({
+          id: m.id,
+          label: m.id,
+          provider: 'openai' as const,
+        }));
+
+      return {
+        models: discovered.length > 0 ? discovered : defaults,
+        source: discovered.length > 0 ? 'live-api' : 'curated-default',
+        errorMessage: null,
+      };
+    }
+
+    // OpenRouter public model directory
+    const headers: Record<string, string> = {};
+    if (trimmedKey.length >= 8) {
+      headers.Authorization = `Bearer ${trimmedKey}`;
+    }
+    const res = await fetch('https://openrouter.ai/api/v1/models', {
+      method: 'GET',
+      headers,
+      signal,
+    });
+    if (!res.ok) throw new Error(`OpenRouter models HTTP ${res.status}`);
+    const json = (await res.json()) as {
+      data?: Array<{ id: string; name?: string; context_length?: number }>;
+    };
+    const discovered = (json.data ?? []).slice(0, 40).map((m) => ({
+      id: m.id,
+      label: m.name || m.id,
+      provider: 'openrouter' as const,
+      contextWindow: m.context_length,
+    }));
+
+    return {
+      models: discovered.length > 0 ? discovered : defaults,
+      source: discovered.length > 0 ? 'live-api' : 'curated-default',
+      errorMessage: null,
+    };
+  } catch (err) {
+    if (isAbortError(err)) {
+      return {
+        models: defaults,
+        source: 'curated-default',
+        errorMessage: 'Model discovery cancelled.',
+      };
+    }
+    return {
+      models: defaults,
+      source: 'curated-default',
+      errorMessage: err instanceof Error ? err.message : 'Model discovery unavailable',
+    };
+  }
+}
+
+async function callProviderCompletion(params: {
+  provider: ByokProvider;
+  apiKey: string;
+  model: string;
+  systemPrompt: string;
+  userPrompt: string;
+  temperature?: number;
+  maxTokens?: number;
+  signal?: AbortSignal;
+}): Promise<string> {
+  const {
+    provider,
+    apiKey,
+    model,
+    systemPrompt,
+    userPrompt,
+    temperature = 0.3,
+    maxTokens = 450,
+    signal,
+  } = params;
+
+  if (provider === 'gemini') {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+        model
+      )}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal,
+        body: JSON.stringify({
+          systemInstruction: {
+            parts: [{ text: systemPrompt }],
+          },
+          contents: [
+            {
+              role: 'user',
+              parts: [{ text: userPrompt }],
+            },
+          ],
+          generationConfig: {
+            temperature,
+            maxOutputTokens: maxTokens,
+          },
+        }),
+      }
+    );
+    if (!res.ok) {
+      throw new Error(`Gemini HTTP ${res.status}`);
+    }
+    const json = (await res.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    };
+    const text = json.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!text) {
+      throw new Error('Gemini returned an empty response.');
+    }
+    return text.trim();
+  }
+
+  const endpoint =
+    provider === 'openrouter'
+      ? 'https://openrouter.ai/api/v1/chat/completions'
+      : 'https://api.openai.com/v1/chat/completions';
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${apiKey}`,
+  };
+  if (provider === 'openrouter') {
+    headers['X-Title'] = 'HuntGrid Opportunity Intelligence';
+  }
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers,
+    signal,
+    body: JSON.stringify({
+      model,
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
+      ],
+      temperature,
+      max_tokens: maxTokens,
+    }),
+  });
+
+  if (!res.ok) {
+    throw new Error(`${provider} HTTP ${res.status}`);
+  }
+  const json = (await res.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+  };
+  const text = json.choices?.[0]?.message?.content;
+  if (!text) {
+    throw new Error(`${provider} returned an empty response.`);
+  }
+  return text.trim();
+}
+
+function recordUsageAndPersist(
+  state: AiControlCenterState,
+  entry: Omit<AiUsageRecord, 'id' | 'timestampIso'>,
+  countAgainstBudget: boolean
+): AiControlCenterState {
+  const fullEntry: AiUsageRecord = {
+    ...entry,
+    id: `ai-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    timestampIso: new Date().toISOString(),
+  };
+
+  const tokenSum = entry.estimatedInputTokens + entry.estimatedOutputTokens;
+  const nextState: AiControlCenterState = {
+    ...state,
+    budget: {
+      ...state.budget,
+      callsUsedThisSession: countAgainstBudget
+        ? state.budget.callsUsedThisSession + 1
+        : state.budget.callsUsedThisSession,
+      estimatedTokensUsedThisSession: countAgainstBudget
+        ? state.budget.estimatedTokensUsedThisSession + tokenSum
+        : state.budget.estimatedTokensUsedThisSession,
+    },
+    usageLog: [fullEntry, ...state.usageLog].slice(0, 100),
+  };
+
+  saveAiControlCenterState(nextState);
+  return nextState;
+}
+
+/**
+ * Core single-flight BYOK execution wrapper with:
+ * - Assignment lookup for the requested role
+ * - Budget cap enforcement (calls & estimated tokens)
+ * - No silent cross-provider/paid-model switching
+ * - Deterministic local fallback with explicit user notification
+ */
+async function executeRoutedAiTask<T>(params: {
+  role: AiAgentRole;
+  systemPrompt: string;
+  userPrompt: string;
+  parseLiveOutput: (rawText: string) => T;
+  buildLocalFallback: () => T;
+  state?: AiControlCenterState;
+  signal?: AbortSignal;
+  temperature?: number;
+  maxTokens?: number;
+  onStateChange?: (nextState: AiControlCenterState) => void;
+}): Promise<AiTaskResult<T>> {
+  const currentState = params.state ?? loadAiControlCenterState();
+  const assignment = currentState.assignments[params.role];
+  const providerKey = currentState.keys[assignment.provider];
+  const trimmedKey = providerKey?.apiKey.trim() ?? '';
+  const estimatedInputTokens = estimateTokenCount(params.systemPrompt + '\n' + params.userPrompt);
+  const startedAt = Date.now();
+
+  const finishWithLocal = (
+    status: AiTaskResult<T>['status'],
+    notification: string | null,
+    aborted = false
+  ): AiTaskResult<T> => {
+    const fallbackData = params.buildLocalFallback();
+    const updatedState = recordUsageAndPersist(
+      currentState,
+      {
+        role: params.role,
+        provider: 'local-deterministic',
+        model: 'huntgrid-local-deterministic',
+        estimatedInputTokens: 0,
+        estimatedOutputTokens: 0,
+        durationMs: Date.now() - startedAt,
+        status:
+          status === 'budget-blocked'
+            ? 'budget-blocked'
+            : status === 'cancelled'
+            ? 'cancelled'
+            : status === 'error'
+            ? 'error'
+            : 'fallback',
+        message: notification ?? undefined,
+      },
+      false
+    );
+    params.onStateChange?.(updatedState);
+    return {
+      data: fallbackData,
+      mode: 'local-deterministic',
+      status,
+      providerUsed: 'local-deterministic',
+      modelUsed: 'huntgrid-local-deterministic',
+      notification: currentState.budget.notifyOnFallback ? notification : null,
+      aborted,
+      updatedState,
+    };
+  };
+
+  if (params.signal?.aborted) {
+    return finishWithLocal('cancelled', 'AI request was cancelled before execution.', true);
+  }
+
+  if (!assignment.enabled) {
+    return finishWithLocal(
+      'disabled',
+      `AI role "${params.role}" is disabled in AI Control Centre. Using local deterministic matching.`
+    );
+  }
+
+  if (trimmedKey.length < 8) {
+    return finishWithLocal(
+      'missing-key',
+      `No ${assignment.provider.toUpperCase()} API key configured for ${params.role}. Using HuntGrid local deterministic logic (no data sent to external LLMs).`
+    );
+  }
+
+  const { callsUsedThisSession, maxCallsPerSession, estimatedTokensUsedThisSession, maxEstimatedTokensPerSession } =
+    currentState.budget;
+
+  if (callsUsedThisSession >= maxCallsPerSession) {
+    return finishWithLocal(
+      'budget-blocked',
+      `Session AI call budget reached (${callsUsedThisSession}/${maxCallsPerSession} calls). Stopped external AI call and preserved results with local logic.`
+    );
+  }
+
+  if (estimatedTokensUsedThisSession + estimatedInputTokens > maxEstimatedTokensPerSession) {
+    return finishWithLocal(
+      'budget-blocked',
+      `Session AI token budget cap reached (${estimatedTokensUsedThisSession}/${maxEstimatedTokensPerSession} est. tokens). Stopped external AI call without losing search results.`
+    );
+  }
+
+  try {
+    const rawOutput = await callProviderCompletion({
+      provider: assignment.provider,
+      apiKey: trimmedKey,
+      model: assignment.model,
+      systemPrompt: `${GROUNDING_SYSTEM_RULE}\n\n${params.systemPrompt}`,
+      userPrompt: params.userPrompt,
+      temperature: params.temperature,
+      maxTokens: params.maxTokens,
+      signal: params.signal,
+    });
+
+    const parsed = params.parseLiveOutput(rawOutput);
+    const estimatedOutputTokens = estimateTokenCount(rawOutput);
+    const updatedState = recordUsageAndPersist(
+      currentState,
+      {
+        role: params.role,
+        provider: assignment.provider,
+        model: assignment.model,
+        estimatedInputTokens,
+        estimatedOutputTokens,
+        durationMs: Date.now() - startedAt,
+        status: 'success',
+      },
+      true
+    );
+    params.onStateChange?.(updatedState);
+
+    return {
+      data: parsed,
+      mode: 'live-byok',
+      status: 'success',
+      providerUsed: assignment.provider,
+      modelUsed: assignment.model,
+      notification: null,
+      aborted: false,
+      updatedState,
+    };
+  } catch (err) {
+    if (isAbortError(err)) {
+      return finishWithLocal('cancelled', 'AI request cancelled by user.', true);
+    }
+
+    const msg = err instanceof Error ? err.message : 'Unknown provider error';
+    // Never silently switch to another paid model or provider — always notify explicitly!
+    return finishWithLocal(
+      'fallback',
+      `${assignment.provider.toUpperCase()} (${assignment.model}) failed (${msg}). Did not switch paid models automatically; fell back to local deterministic mode.`
+    );
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Deterministic Local Intent Extraction (0-AI Baseline)                      */
+/* -------------------------------------------------------------------------- */
+
+const COUNTRY_KEYWORDS: ReadonlyArray<{ code: CountryCode | 'REMOTE_WORLDWIDE'; keywords: string[] }> = [
+  {
+    code: 'ZA',
+    keywords: ['south africa', ' za', 'za ', 'durban', 'kzn', 'kwazulu', 'johannesburg', 'cape town', 'pretoria', 'gauteng'],
+  },
+  {
+    code: 'GB',
+    keywords: ['united kingdom', ' uk', 'uk ', 'london', 'manchester', 'britain', 'england'],
+  },
+  {
+    code: 'US',
+    keywords: ['united states', ' usa', 'usa ', ' america', 'new york', 'san francisco'],
+  },
+  {
+    code: 'CA',
+    keywords: ['canada', 'toronto', 'vancouver', 'montreal', 'ottawa'],
+  },
+  {
+    code: 'DE',
+    keywords: ['germany', 'deutschland', 'berlin', 'munich', 'münchen', 'hamburg', 'frankfurt'],
+  },
+  {
+    code: 'AU',
+    keywords: ['australia', 'sydney', 'melbourne', 'brisbane'],
+  },
+  {
+    code: 'NL',
+    keywords: ['netherlands', 'holland', 'amsterdam', 'rotterdam', 'utrecht'],
+  },
+  {
+    code: 'REMOTE_WORLDWIDE',
+    keywords: ['worldwide', 'anywhere', 'global remote'],
+  },
+];
+
+export function extractDeterministicFilters(prompt: string): Partial<FilterState> {
+  const p = ` ${prompt.toLowerCase()} `;
+  const next: Partial<FilterState> = {};
+
+  for (const entry of COUNTRY_KEYWORDS) {
+    if (entry.keywords.some((kw) => p.includes(kw))) {
+      next.country = entry.code;
+      break;
+    }
+  }
+
+  if (/\bbursar|\bscholarship|\bfunding|\btuition\b/i.test(p)) {
+    next.category = p.includes('scholarship') ? 'Scholarship' : 'Bursary';
+  } else if (/\bgraduate\s+programme\b|\bgrad\s+programme\b/i.test(p)) {
+    next.category = 'Graduate Programme';
+  } else if (/\bintern/i.test(p)) {
+    next.category = 'Internship';
+  } else if (/\blearnership/i.test(p)) {
+    next.category = 'Learnership';
+  } else if (/\bfreelance|\bcontract/i.test(p)) {
+    next.category = 'Freelance';
+  } else if (/\bjob|\bdeveloper|\bengineer|\bsupport|\banalyst/i.test(p)) {
+    next.category = 'Job';
+  }
+
+  if (/\bworldwide\b|\banywhere\b/i.test(p) && /\bremote\b/i.test(p)) {
+    next.workMode = 'remote-worldwide';
+  } else if (/\bremote\b|\bwork from home\b|\bwfh\b/i.test(p)) {
+    next.workMode = 'remote-country';
+  } else if (/\bhybrid\b/i.test(p)) {
+    next.workMode = 'hybrid';
+  } else if (/\bon-?site\b/i.test(p)) {
+    next.workMode = 'onsite';
+  }
+
+  if (/\bdisabilit|\bpwd\b|\binclusive/i.test(p)) {
+    next.disabilityFriendlyOnly = true;
+  }
+
+  if (/\bvisa\b|\bsponsor|\brelocat/i.test(p)) {
+    next.visaSponsorshipOnly = true;
+  }
+
+  // Extract salient role, trade, industry, or skill keywords across all fields
+  const domainTerms = [
+    'nursing', 'nurse', 'healthcare', 'pharmacist', 'caregiver', 'medical',
+    'teacher', 'teaching', 'tutor', 'lecturer', 'education',
+    'accounting', 'accountant', 'bookkeeping', 'finance', 'auditor', 'payroll',
+    'admin', 'administrator', 'administration', 'receptionist', 'clerk', 'secretary', 'data entry',
+    'customer service', 'customer support', 'call centre', 'call center', 'bpo',
+    'sales', 'retail', 'cashier', 'store manager', 'marketing', 'social media', 'copywriting',
+    'hr', 'human resources', 'recruitment', 'recruiter',
+    'logistics', 'driver', 'delivery', 'warehouse', 'supply chain', 'forklift',
+    'chef', 'cook', 'hospitality', 'waiter', 'barista', 'cleaning', 'housekeeping', 'security',
+    'electrician', 'plumber', 'mechanic', 'carpenter', 'welder', 'artisan', 'maintenance', 'construction',
+    'legal', 'paralegal', 'compliance', 'project manager', 'operations',
+    'c#', 'react', 'typescript', 'javascript', 'python', 'java', '.net', 'sql', 'qa', 'docker', 'azure', 'support',
+  ];
+  const foundTerms = domainTerms.filter((t) => p.includes(t));
+  if (foundTerms.length > 0) {
+    next.query = foundTerms.slice(0, 4).join(' ');
+  }
+
+  return next;
+}
+
+/* -------------------------------------------------------------------------- */
+/* 5 Specialist AI Task Routers                                               */
+/* -------------------------------------------------------------------------- */
+
+export interface SearchIntentOutput {
+  appliedFilters: Partial<FilterState>;
+  summary: string;
+}
+
+export async function runSearchIntentTask(params: {
+  prompt: string;
+  state?: AiControlCenterState;
+  signal?: AbortSignal;
+  onStateChange?: (next: AiControlCenterState) => void;
+}): Promise<AiTaskResult<SearchIntentOutput>> {
+  const localFilters = extractDeterministicFilters(params.prompt);
+
+  return executeRoutedAiTask<SearchIntentOutput>({
+    role: 'search-intent',
+    state: params.state,
+    signal: params.signal,
+    onStateChange: params.onStateChange,
+    maxTokens: 260,
+    systemPrompt:
+      'Extract structured HuntGrid search filters from the user request. Respond ONLY with valid JSON: {"country": "All"|"ZA"|"GB"|"US"|"CA"|"DE"|"AU"|"NL"|"REMOTE_WORLDWIDE", "category": "All"|"Job"|"Bursary"|"Scholarship"|"Internship"|"Learnership"|"Freelance"|"Graduate Programme", "workMode": "All"|"remote-worldwide"|"remote-country"|"remote-region"|"hybrid"|"onsite", "disabilityFriendlyOnly": boolean, "visaSponsorshipOnly": boolean, "query": string, "summary": string}.',
+    userPrompt: `User search prompt: "${params.prompt}"`,
+    parseLiveOutput: (rawText) => {
+      try {
+        const cleaned = rawText.replace(/```json|```/gi, '').trim();
+        const parsed = JSON.parse(cleaned) as Partial<FilterState> & { summary?: string };
+        const validCategories: Array<OpportunityCategory | 'All'> = [
+          'All',
+          'Job',
+          'Bursary',
+          'Scholarship',
+          'Internship',
+          'Learnership',
+          'Freelance',
+          'Graduate Programme',
+        ];
+        const validWorkModes: Array<WorkMode | 'All'> = [
+          'All',
+          'remote-worldwide',
+          'remote-country',
+          'remote-region',
+          'hybrid',
+          'onsite',
+        ];
+        const nextFilters: Partial<FilterState> = { ...localFilters };
+        if (parsed.country) nextFilters.country = parsed.country;
+        if (parsed.category && validCategories.includes(parsed.category)) {
+          nextFilters.category = parsed.category;
+        }
+        if (parsed.workMode && validWorkModes.includes(parsed.workMode)) {
+          nextFilters.workMode = parsed.workMode;
+        }
+        if (typeof parsed.disabilityFriendlyOnly === 'boolean') {
+          nextFilters.disabilityFriendlyOnly = parsed.disabilityFriendlyOnly;
+        }
+        if (typeof parsed.visaSponsorshipOnly === 'boolean') {
+          nextFilters.visaSponsorshipOnly = parsed.visaSponsorshipOnly;
+        }
+        if (typeof parsed.query === 'string' && parsed.query.trim()) {
+          nextFilters.query = parsed.query.trim();
+        }
+        return {
+          appliedFilters: nextFilters,
+          summary: parsed.summary || 'Filters extracted from your search prompt.',
+        };
+      } catch {
+        return {
+          appliedFilters: localFilters,
+          summary: 'Extracted filters using deterministic fallback after non-JSON AI output.',
+        };
+      }
+    },
+    buildLocalFallback: () => ({
+      appliedFilters: localFilters,
+      summary: 'Extracted search filters locally without external AI.',
+    }),
+  });
+}
+
+export async function runQueryExpansionTask(params: {
+  baseQuery: string;
+  targetCountries: Array<CountryCode | 'REMOTE_WORLDWIDE'>;
+  profile: CareerProfile;
+  state?: AiControlCenterState;
+  signal?: AbortSignal;
+  onStateChange?: (next: AiControlCenterState) => void;
+}): Promise<AiTaskResult<string[]>> {
+  const buildLocalTerms = (): string[] => {
+    const terms = new Set<string>();
+    if (params.baseQuery.trim()) terms.add(params.baseQuery.trim());
+    for (const role of params.profile.targetRoles.slice(0, 3)) {
+      terms.add(role);
+    }
+    for (const c of params.targetCountries) {
+      if (c === 'REMOTE_WORLDWIDE') continue;
+      const meta = getCountryConfig(c);
+      if (meta) {
+        for (const mt of meta.multilingualTerms.slice(0, 2)) {
+          for (const local of mt.localTerms.slice(0, 2)) {
+            terms.add(local);
+          }
+        }
+      }
+    }
+    return Array.from(terms).slice(0, 10);
+  };
+
+  return executeRoutedAiTask<string[]>({
+    role: 'query-expansion',
+    state: params.state,
+    signal: params.signal,
+    onStateChange: params.onStateChange,
+    maxTokens: 200,
+    systemPrompt:
+      'Generate concise job/bursary search query variations (including local-language equivalents like German/Dutch if relevant). Return ONLY a JSON array of up to 8 short strings.',
+    userPrompt: `Base query: "${params.baseQuery}"\nTarget countries: ${params.targetCountries.join(', ')}\nCandidate roles: ${params.profile.targetRoles.join(', ')}\nTop skills: ${params.profile.skills.slice(0, 8).join(', ')}`,
+    parseLiveOutput: (rawText) => {
+      try {
+        const cleaned = rawText.replace(/```json|```/gi, '').trim();
+        const arr = JSON.parse(cleaned) as unknown;
+        if (Array.isArray(arr)) {
+          return arr.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).slice(0, 8);
+        }
+      } catch {
+        // Fallback below
+      }
+      return buildLocalTerms();
+    },
+    buildLocalFallback: buildLocalTerms,
+  });
+}
+
+export async function runCvMatchExplanationTask(params: {
+  opportunity: Opportunity;
+  profile: CareerProfile;
+  match: MatchExplanation;
+  state?: AiControlCenterState;
+  signal?: AbortSignal;
+  onStateChange?: (next: AiControlCenterState) => void;
+}): Promise<AiTaskResult<string>> {
+  const { opportunity, profile, match } = params;
+
+  const localSummary = () => {
+    const matched = match.matchedSkills.length > 0 ? match.matchedSkills.join(', ') : 'No direct skill tags matched yet';
+    const missing =
+      match.missingOrUnlistedSkills.length > 0
+        ? match.missingOrUnlistedSkills.slice(0, 4).join(', ')
+        : 'None flagged';
+    const unknownNote =
+      match.neutralUnknownFields.length > 0
+        ? ` Unlisted fields (${match.neutralUnknownFields.join(', ')}) were treated neutrally.`
+        : '';
+    return `${opportunity.title} at ${opportunity.organization} scores ${match.overallScore}% against "${profile.label}". Matched skills: ${matched}. Gaps/unlisted: ${missing}.${unknownNote}`;
+  };
+
+  return executeRoutedAiTask<string>({
+    role: 'cv-matching',
+    state: params.state,
+    signal: params.signal,
+    onStateChange: params.onStateChange,
+    maxTokens: 280,
+    systemPrompt:
+      'Explain why this opportunity fits or partially fits the candidate CV in under 120 words. Cite ONLY the provided matched skills, missing skills, and verified listing fields. Never invent visa sponsorship or salary.',
+    userPrompt: `Role: ${opportunity.title} @ ${opportunity.organization} (${opportunity.countryName ?? 'Worldwide'}, ${opportunity.workMode})\nScore: ${match.overallScore}%\nMatched skills: ${match.matchedSkills.join(', ') || 'None'}\nMissing skills: ${match.missingOrUnlistedSkills.join(', ') || 'None'}\nCandidate qualification: ${profile.qualification || 'Not stated'}\nNeutral unknown listing fields: ${match.neutralUnknownFields.join(', ') || 'None'}`,
+    parseLiveOutput: (rawText) => rawText,
+    buildLocalFallback: localSummary,
+  });
+}
+
+export async function runApplicationIntelligenceSummaryTask(params: {
+  opportunity: Opportunity;
+  report: ApplicationIntelligenceReport;
+  state?: AiControlCenterState;
+  signal?: AbortSignal;
+  onStateChange?: (next: AiControlCenterState) => void;
+}): Promise<AiTaskResult<string>> {
+  const { opportunity, report } = params;
+
+  const localSummary = () => {
+    const confirmed = report.confirmedFacts.map((f) => `${f.label}: ${f.detail}`).join('; ') || 'Listing URL verified';
+    const unknowns = report.unknowns.slice(0, 3).join('; ') || 'None';
+    return `ATS: ${report.ats.vendor} (${report.ats.evidenceLevel}). Confirmed: ${confirmed}. Unverified / Unknown: ${unknowns}.`;
+  };
+
+  return executeRoutedAiTask<string>({
+    role: 'application-intelligence',
+    state: params.state,
+    signal: params.signal,
+    onStateChange: params.onStateChange,
+    maxTokens: 300,
+    systemPrompt:
+      'Summarize application preparation clearly in under 130 words. Strictly separate Confirmed facts from Reported/Inferred patterns and Unknowns. Never fabricate interview rounds or response times.',
+    userPrompt: `Vacancy: ${opportunity.title} @ ${opportunity.organization}\nATS: ${report.ats.vendor} (${report.ats.evidenceLevel})\nConfirmed facts:\n${report.confirmedFacts.map((f) => `- ${f.label}: ${f.detail}`).join('\n')}\nReported patterns:\n${report.reportedPatterns.map((r) => `- ${r.label}: ${r.detail}`).join('\n')}\nUnknowns:\n${report.unknowns.map((u) => `- ${u}`).join('\n')}`,
+    parseLiveOutput: (rawText) => rawText,
+    buildLocalFallback: localSummary,
+  });
+}
+
+export async function runCoverLetterTask(params: {
+  opportunity: Opportunity;
+  profile: CareerProfile;
+  match?: MatchExplanation;
+  state?: AiControlCenterState;
+  signal?: AbortSignal;
+  onStateChange?: (next: AiControlCenterState) => void;
+}): Promise<AiTaskResult<string>> {
+  const { opportunity, profile, match } = params;
+
+  const localDraft = () => {
+    const matched = match?.matchedSkills.length
+      ? match.matchedSkills.slice(0, 5).join(', ')
+      : profile.skills.slice(0, 5).join(', ');
+    const qualLine = profile.qualification
+      ? `I hold / am completing ${profile.qualification}${profile.nqfOrFrameworkLevel ? ` (${profile.nqfOrFrameworkLevel})` : ''}. `
+      : '';
+    const portfolioLine = profile.portfolioUrl
+      ? `My portfolio and code samples are available at ${profile.portfolioUrl}. `
+      : '';
+    const contactFooter = [profile.fullName || '[Your Name]', profile.email || '[Your Email]', profile.phone]
+      .filter(Boolean)
+      .join(' | ');
+
+    return `Dear ${opportunity.organization} Hiring Team,
+
+I am applying for the ${opportunity.title} opportunity (${opportunity.countryName ?? 'Remote'} — ${opportunity.workMode}). ${qualLine}${
+      matched ? `My practical background includes ${matched}. ` : ''
+    }${portfolioLine}I would welcome the chance to discuss how I can contribute to your team.
+
+Kind regards,
+${contactFooter}`;
+  };
+
+  return executeRoutedAiTask<string>({
+    role: 'cover-letter',
+    state: params.state,
+    signal: params.signal,
+    onStateChange: params.onStateChange,
+    maxTokens: 360,
+    temperature: 0.45,
+    systemPrompt:
+      'Draft a concise, genuine ~130-word cover note tailored to the vacancy. Use ONLY facts present in the candidate profile and listing. Do not fabricate metrics, employers, or credentials. Keep it ready for human review (never claim submission).',
+    userPrompt: `Opportunity: ${opportunity.title} at ${opportunity.organization} (${opportunity.countryName ?? 'Remote'}, ${opportunity.workMode})\nRequired skills: ${opportunity.requiredSkills.join(', ') || 'See description'}\nCandidate: ${profile.fullName || 'Candidate'}\nQualification: ${profile.qualification || 'Not provided'}\nMatched skills: ${match?.matchedSkills.join(', ') || profile.skills.slice(0, 6).join(', ')}\nPortfolio: ${profile.portfolioUrl || 'Not provided'}\nCV excerpt:\n${profile.cvText.slice(0, 1200)}`,
+    parseLiveOutput: (rawText) => rawText,
+    buildLocalFallback: localDraft,
+  });
+}
+
+/**
+ * Verifies a provider API key with a minimal token probe.
+ */
+export async function verifyProviderKey(params: {
+  provider: ByokProvider;
+  apiKey: string;
+  model: string;
+  signal?: AbortSignal;
+}): Promise<{ ok: boolean; errorMessage: string | null }> {
+  const trimmedKey = params.apiKey.trim();
+  if (trimmedKey.length < 8) {
+    return { ok: false, errorMessage: 'API key looks too short.' };
+  }
+  try {
+    await callProviderCompletion({
+      provider: params.provider,
+      apiKey: trimmedKey,
+      model: params.model,
+      systemPrompt: 'Respond with OK.',
+      userPrompt: 'Ping',
+      temperature: 0,
+      maxTokens: 8,
+      signal: params.signal,
+    });
+    return { ok: true, errorMessage: null };
+  } catch (err) {
+    if (isAbortError(err)) {
+      return { ok: false, errorMessage: 'Verification cancelled.' };
+    }
+    return {
+      ok: false,
+      errorMessage: err instanceof Error ? err.message : 'Verification failed',
+    };
+  }
+}

@@ -27,6 +27,7 @@ const stickerbridgeDist = path.resolve('projects/stickerbridge/dist');
 const klarrowDist = path.resolve('projects/klarrow/dist');
 const skiiDist = path.resolve('projects/skii-os/dist');
 const trustkhayaDist = path.resolve('projects/trustkhaya/dist');
+const huntgridDist = path.resolve('projects/huntgrid/dist');
 
 // 1. Clean root dist
 if (fs.existsSync(rootDist)) {
@@ -77,6 +78,11 @@ copyDir(skiiDist, skiiDest);
 console.log('Copying TrustKhaya output to dist/work/trustkhaya/...');
 const trustkhayaDest = path.join(rootDist, 'work', 'trustkhaya');
 copyDir(trustkhayaDist, trustkhayaDest);
+
+// 5f2. HuntGrid output to dist/work/huntgrid/
+console.log('Copying HuntGrid output to dist/work/huntgrid/...');
+const huntgridDest = path.join(rootDist, 'work', 'huntgrid');
+copyDir(huntgridDist, huntgridDest);
 
 // 5g. Self-contained demo applications (no build step; source is the deployable artefact).
 const staticSites = [
@@ -158,6 +164,22 @@ const master404Html = `<!DOCTYPE html>
       } else if (path.indexOf('/work/skii-os') === 0) {
         var base = repoPrefix + '/work/skii-os';
         var rest = path.slice('/work/skii-os'.length);
+        if (rest === '' || rest === '/') {
+          l.replace(l.protocol + '//' + l.hostname + (l.port ? ':' + l.port : '') + base + '/');
+        } else {
+          l.replace(l.protocol + '//' + l.hostname + (l.port ? ':' + l.port : '') + base + '/?/' + rest.slice(1).replace(/&/g, '~and~') + (l.search ? '&' + l.search.slice(1).replace(/&/g, '~and~') : '') + l.hash);
+        }
+      } else if (path.indexOf('/work/trustkhaya') === 0) {
+        var base = repoPrefix + '/work/trustkhaya';
+        var rest = path.slice('/work/trustkhaya'.length);
+        if (rest === '' || rest === '/') {
+          l.replace(l.protocol + '//' + l.hostname + (l.port ? ':' + l.port : '') + base + '/');
+        } else {
+          l.replace(l.protocol + '//' + l.hostname + (l.port ? ':' + l.port : '') + base + '/?/' + rest.slice(1).replace(/&/g, '~and~') + (l.search ? '&' + l.search.slice(1).replace(/&/g, '~and~') : '') + l.hash);
+        }
+      } else if (path.indexOf('/work/huntgrid') === 0) {
+        var base = repoPrefix + '/work/huntgrid';
+        var rest = path.slice('/work/huntgrid'.length);
         if (rest === '' || rest === '/') {
           l.replace(l.protocol + '//' + l.hostname + (l.port ? ':' + l.port : '') + base + '/');
         } else {

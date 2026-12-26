@@ -220,6 +220,31 @@ export const PROJECTS_REGISTRY: ProjectRegistryItem[] = [
     accentColor: '#312E81',
     previewImage: '/trustkhaya-preview.png'
   },
+  {
+    id: 'huntgrid',
+    title: 'HuntGrid',
+    slug: 'huntgrid',
+    category: 'Evidence & Traceability Tooling',
+    summary: 'Free global opportunity discovery platform spanning jobs, remote roles, internships, learnerships, and bursaries across 7 countries + Worldwide — built for the general public with private in-browser CV matching, ATS verification, and optional BYOK AI.',
+    detailedDescription: 'An international opportunity discovery and career intelligence platform built to stay free with zero paywalls. Supports general-public careers (admin, healthcare, trades, finance, retail, education, logistics, and digital roles) across South Africa, UK, US, Canada, Germany, Australia, Netherlands, and remote worldwide. Features a shared normalisation and deduplication engine, honest remote-eligibility tagging (never marking country-restricted remote roles as worldwide), private in-browser PDF/DOCX/TXT CV parsing with review-before-apply gating, explainable match scoring, evidence-based Application Intelligence separating confirmed employer facts from unknowns, and optional Bring-Your-Own-Key Gemini/OpenAI/OpenRouter routing.',
+    honestDisclosure: 'Runs statically on GitHub Pages using live browser-direct public feeds (Remotive, Arbeitnow, Jobicy, Remote OK, HN Who Is Hiring, Ashby, SmartRecruiters), private local CV parsing, and optional BYOK AI. The companion Node + SQLite backend (14 allowlisted proxied feeds, encrypted key vault, and scheduled once-per-day Daily Hunt) runs locally via npm run dev:server until deployed to a hosted Node runtime.',
+    status: 'live',
+    path: '/work/huntgrid',
+    githubUrl: 'https://github.com/Just4Skii',
+    capabilities: [
+      '7 Countries + Remote Worldwide',
+      'General-Public Careers & Bursaries',
+      'Private In-Browser CV Parsing',
+      'Explainable Match Scoring',
+      'ATS & Evidence Verification',
+      'Optional BYOK AI (Zero Paywall)'
+    ],
+    technologies: ['React 19 + TypeScript + Vite', 'Node 24 + SQLite (Optional API)', 'PDF.js + JSZip (Lazy Loaded)', 'AES-256-GCM Vault', 'Gemini / OpenAI / OpenRouter BYOK'],
+    featured: true,
+    order: 2,
+    accentColor: '#3AF2A8',
+    previewImage: '/huntgrid-preview.png'
+  },
 {
     id: 'poc-trust',
     title: 'POC-Trust',
