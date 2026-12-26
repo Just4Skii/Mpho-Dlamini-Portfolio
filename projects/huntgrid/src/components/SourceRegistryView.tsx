@@ -192,8 +192,8 @@ export function SourceRegistryView({
                   {backendHealth.proxy.allowlistedSourceCount} allowlisted non-CORS feeds incl. Working Nomads, We Work Remotely, YouthVillage ZA, Scholars4Dev, Opportunities For Africans, Python.org, 4DayWeek, Himalayas, Greenhouse &amp; Lever). Prohibited platforms still return HTTP 403.
                 </span>
               ) : (
-                <span style={{ color: 'var(--ink-muted)' }}>
-                  Static SPA mode — run <span className="mono">npm run dev:server</span> to proxy non-CORS public feeds cleanly.
+                <span style={{ color: 'var(--ink-secondary)' }}>
+                  Cloud feed proxy active — HuntGrid automatically fetches public job and bursary feeds while respecting restricted platforms.
                 </span>
               )}
             </div>
@@ -512,9 +512,9 @@ export function SourceRegistryView({
                 value={adzunaStorage}
                 onChange={(e) => setAdzunaStorage(e.target.value as AiKeyStorageMode)}
               >
-                <option value="session-only">Session-only (cleared when tab closes)</option>
+                <option value="session-only">Tab only (cleared when tab closes)</option>
                 <option value="persistent-local-opt-in">
-                  Opt-in localStorage (persist on this browser)
+                  Remember on this browser
                 </option>
               </select>
             </div>
@@ -575,6 +575,7 @@ export function SourceRegistryView({
           </p>
 
           <form
+            noValidate
             onSubmit={handleImportSubmit}
             style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}
           >

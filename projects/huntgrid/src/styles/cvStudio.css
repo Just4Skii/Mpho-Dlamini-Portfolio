@@ -65,7 +65,7 @@
 
 .cv-studio-preview-col {
   position: sticky;
-  top: 16px;
+  top: calc(var(--topnav-height, 64px) + 12px);
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -283,6 +283,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 10px;
   padding-top: 12px;
   margin-top: 8px;

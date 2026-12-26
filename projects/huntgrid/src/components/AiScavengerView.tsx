@@ -7,6 +7,7 @@ import {
   Square,
   X,
 } from 'lucide-react';
+import { DEFAULT_FILTER_STATE } from '../data/demoFixtures';
 import { runSearchIntentTask } from '../services/byokRouter';
 import { computeExplainableMatch } from '../swarm/matching';
 import type {
@@ -101,13 +102,13 @@ export function AiScavengerView({
       });
 
       const extracted = res.data.appliedFilters;
+      // Start fresh from DEFAULT_FILTER_STATE (preserving user currency/sort) so old prompt filters never leak!
       const nextFilters: FilterState = {
-        ...filters,
+        ...DEFAULT_FILTER_STATE,
+        targetCurrency: filters.targetCurrency,
+        sortBy: filters.sortBy,
         ...extracted,
-        region:
-          extracted.country && extracted.country !== filters.country
-            ? 'All'
-            : filters.region,
+        region: 'All',
       };
       onChangeFilters(nextFilters);
 
@@ -153,10 +154,17 @@ export function AiScavengerView({
       onClear: () => onChangeFilters({ ...filters, category: 'All' }),
     });
   }
+  const workModeLabels: Record<string, string> = {
+    'remote-worldwide': 'Remote Worldwide',
+    'remote-country': 'Remote (Country)',
+    'remote-region': 'Remote (Regional)',
+    hybrid: 'Hybrid',
+    onsite: 'On-site',
+  };
   if (filters.workMode !== 'All') {
     activeChips.push({
       key: 'workMode',
-      label: `Mode: ${filters.workMode}`,
+      label: `Mode: ${workModeLabels[filters.workMode] ?? filters.workMode}`,
       onClear: () => onChangeFilters({ ...filters, workMode: 'All' }),
     });
   }

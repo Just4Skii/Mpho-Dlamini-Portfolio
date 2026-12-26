@@ -249,8 +249,9 @@ export class HuntGridSwarmOrchestrator {
     );
 
     const stage7 = await runStage(7, 'Eligibility & Active-Status Gate', 'freshness-auditor', () => {
-      const valid: Opportunity[] = [];
+      const activePool: Opportunity[] = [];
       let suppressed = 0;
+      const targetMarkets = input.config.targetCountries ?? [];
 
       for (const opp of stage6.result) {
         const isDead =
@@ -260,11 +261,29 @@ export class HuntGridSwarmOrchestrator {
           opp.listingStatus === 'stale';
         if (isDead || opp.trust.tier === 'flagged' || dismissedIds.has(opp.id)) {
           suppressed += 1;
-        } else {
-          valid.push(opp);
+          continue;
         }
+        activePool.push(opp);
       }
-      return { valid, suppressed };
+
+      if (targetMarkets.length === 0) {
+        return { valid: activePool, suppressed };
+      }
+
+      const marketMatched = activePool.filter((opp) =>
+        matchesTargetMarkets(opp, targetMarkets)
+      );
+      const isTinySyntheticRankingPool =
+        Boolean(input.extraLiveOpportunities) &&
+        activePool.length <= 2 &&
+        marketMatched.length < 2;
+
+      if (isTinySyntheticRankingPool) {
+        return { valid: activePool, suppressed };
+      }
+
+      suppressed += activePool.length - marketMatched.length;
+      return { valid: marketMatched, suppressed };
     });
     stages.push({
       ...stage7.log,
@@ -419,6 +438,79 @@ const COUNTRY_FILTER_ALIASES: Record<string, readonly string[]> = {
   NL: ['netherlands', 'holland', 'nederland', 'nl', 'eu', 'europe'],
 };
 
+const REGION_ALIASES_AND_CITIES: Record<string, readonly string[]> = {
+  gauteng: [
+    'gauteng',
+    'gp',
+    'johannesburg',
+    'joburg',
+    'pretoria',
+    'tshwane',
+    'centurion',
+    'sandton',
+    'midrand',
+    'bedfordview',
+    'randburg',
+    'roodepoort',
+    'boksburg',
+    'benoni',
+    'kempton park',
+    'soweto',
+    'germiston',
+    'fourways',
+    'rosebank',
+    'waterfall',
+  ],
+  'western cape': ['western cape', 'wc', 'cape town', 'stellenbosch', 'bellville', 'paarl', 'george', 'somerset west', 'century city'],
+  'kwazulu-natal': ['kwazulu-natal', 'kzn', 'durban', 'umhlanga', 'pietermaritzburg', 'ballito', 'pinetown', 'westville', 'richards bay'],
+  'eastern cape': ['eastern cape', 'ec', 'gqeberha', 'port elizabeth', 'east london', 'makhanda'],
+  'free state': ['free state', 'fs', 'bloemfontein', 'welkom'],
+  limpopo: ['limpopo', 'lp', 'polokwane', 'tzaneen'],
+  mpumalanga: ['mpumalanga', 'mp', 'mbombela', 'nelspruit', 'witbank', 'emalahleni'],
+  'north west': ['north west', 'nw', 'rustenburg', 'mahikeng', 'potchefstroom', 'klerksdorp'],
+  'northern cape': ['northern cape', 'nc', 'kimberley', 'upington'],
+};
+
+function matchesCountryForOpportunity(
+  opp: Opportunity,
+  targetCountry: Exclude<FilterState['country'], 'All'>
+): boolean {
+  if (targetCountry === 'REMOTE_WORLDWIDE') {
+    return opp.workMode === 'remote-worldwide';
+  }
+  const targetCfg = getCountryConfig(targetCountry);
+  const aliases = COUNTRY_FILTER_ALIASES[targetCountry] ?? [
+    targetCfg?.name.toLowerCase() ?? targetCountry.toLowerCase(),
+    targetCountry.toLowerCase(),
+  ];
+  if (opp.countryCode === targetCountry) return true;
+  // If an opportunity is explicitly locked to a DIFFERENT single country (onsite, hybrid, or remote-country),
+  // never leak it into another country filter via secondary/noisy eligibility tags (e.g. Mercor ZA in DE/GB/US).
+  if (
+    opp.countryCode &&
+    opp.countryCode !== targetCountry &&
+    (opp.workMode === 'onsite' || opp.workMode === 'hybrid' || opp.workMode === 'remote-country')
+  ) {
+    return false;
+  }
+  const matchesCountryName = Boolean(
+    opp.countryName && aliases.some((a) => matchesCountryToken(opp.countryName!, a))
+  );
+  if (matchesCountryName) return true;
+  return opp.remoteEligibility.some((r) => {
+    const rl = r.trim().toLowerCase();
+    if (rl === 'worldwide' || rl === 'anywhere' || rl === 'global') return false;
+    return aliases.some((a) => matchesCountryToken(rl, a));
+  });
+}
+
+function matchesTargetMarkets(
+  opp: Opportunity,
+  targetMarkets: ReadonlyArray<Exclude<FilterState['country'], 'All'>>
+): boolean {
+  return targetMarkets.some((market) => matchesCountryForOpportunity(opp, market));
+}
+
 function matchesCountryToken(text: string, alias: string): boolean {
   const normalized = text.trim().toLowerCase();
   if (!normalized) return false;
@@ -480,32 +572,15 @@ export function filterAndRankOpportunities(params: {
       return false;
     }
 
-    if (filters.country === 'REMOTE_WORLDWIDE') {
-      if (opp.workMode !== 'remote-worldwide') return false;
-    } else if (filters.country !== 'All') {
-      const targetCfg = getCountryConfig(filters.country);
-      const aliases = COUNTRY_FILTER_ALIASES[filters.country] ?? [
-        targetCfg?.name.toLowerCase() ?? filters.country.toLowerCase(),
-        filters.country.toLowerCase(),
-      ];
-      const matchesCountryCode = opp.countryCode === filters.country;
-      const matchesCountryName = Boolean(
-        opp.countryName && aliases.some((a) => matchesCountryToken(opp.countryName!, a))
-      );
-      const matchesRemoteEligibility = opp.remoteEligibility.some((r) => {
-        const rl = r.trim().toLowerCase();
-        // Do not auto-treat generic "Worldwide" as a specific country match
-        if (rl === 'worldwide' || rl === 'anywhere' || rl === 'global') return false;
-        return aliases.some((a) => matchesCountryToken(rl, a));
-      });
-      if (!matchesCountryCode && !matchesCountryName && !matchesRemoteEligibility) return false;
+    if (filters.country !== 'All') {
+      if (!matchesCountryForOpportunity(opp, filters.country)) return false;
     }
 
     if (filters.region !== 'All' && filters.region.trim() !== '') {
-      const targetRegion = filters.region.toLowerCase();
-      const regionMatch =
-        (opp.region?.toLowerCase().includes(targetRegion) ?? false) ||
-        (opp.city?.toLowerCase().includes(targetRegion) ?? false);
+      const targetRegion = filters.region.trim().toLowerCase();
+      const regionTokens = REGION_ALIASES_AND_CITIES[targetRegion] ?? [targetRegion];
+      const locationBlob = `${opp.region ?? ''} ${opp.city ?? ''} ${opp.remoteEligibility.join(' ')}`.toLowerCase();
+      const regionMatch = regionTokens.some((tok) => matchesCountryToken(locationBlob, tok));
       if (!regionMatch) return false;
     }
 

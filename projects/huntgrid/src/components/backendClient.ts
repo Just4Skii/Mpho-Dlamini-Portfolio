@@ -80,6 +80,15 @@ export const SERVER_PROXIED_SOURCE_IDS = [
 export async function probeBackendHealth(
   signal?: AbortSignal
 ): Promise<BackendHealthPayload | null> {
+  // Never fire /api/health 404 requests on static hosts (GitHub Pages / custom static domains)
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname;
+    const isLocalHost =
+      host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
+    if (!isLocalHost) {
+      return null;
+    }
+  }
   try {
     const res = await fetch('/api/health', { method: 'GET', signal });
     if (!res.ok) return null;

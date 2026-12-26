@@ -171,13 +171,16 @@ export function formatJobs(jobs: CvJob[]): string {
     .map((job) => {
       const titleAndOrg = [job.title.trim(), job.employer.trim()].filter(Boolean).join(' — ');
       const withLocation = [titleAndOrg, job.location?.trim()].filter(Boolean).join(', ');
-      const dateStr = job.dates.trim()
-        ? job.current && !/present/i.test(job.dates)
-          ? `${job.dates.trim()} – Present`
-          : job.dates.trim()
-        : job.current
-        ? 'Present'
-        : '';
+      const rawDate = job.dates.trim();
+      let dateStr = rawDate;
+      if (job.current) {
+        if (!rawDate) {
+          dateStr = 'Present';
+        } else if (!/present/i.test(rawDate)) {
+          const rangeParts = rawDate.split(/\s*(?:–|—|-|\bto\b)\s*/i);
+          dateStr = rangeParts.length >= 2 ? `${rangeParts[0].trim()} – Present` : `${rawDate} – Present`;
+        }
+      }
       const headline = [withLocation, dateStr ? `(${dateStr})` : '']
         .filter(Boolean)
         .join(' ');

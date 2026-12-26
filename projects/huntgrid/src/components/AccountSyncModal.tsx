@@ -63,6 +63,17 @@ export function AccountSyncModal({
       setNotice({ ok: false, text: 'Enter both email and password.' });
       return;
     }
+    if (mode === 'register' && password.length < 8) {
+      setNotice({ ok: false, text: 'Password must be at least 8 characters long.' });
+      return;
+    }
+    if (provider === 'local-server' && !backendOnline) {
+      setNotice({
+        ok: false,
+        text: 'Local HuntGrid server is offline on this static site. Switch to Supabase Cloud Auth or keep using HuntGrid locally with no account.',
+      });
+      return;
+    }
     setBusy(true);
     setNotice(null);
     try {
@@ -189,7 +200,7 @@ export function AccountSyncModal({
             color: 'var(--ink-secondary)',
           }}
         >
-          <strong>Anonymous Search Always Open:</strong> All 7 countries, live feeds, CV parsing, and matching work with zero account. Sign in only to sync profiles, saved items, and tracker state across sessions (API keys are never synced unless explicitly opted into the encrypted vault).
+          <strong>Anonymous Search Always Open:</strong> All 7 countries, live feeds, CV building, and job matching work with zero account. Sign in only if you want an optional account — your browser AI keys stay strictly on your device and are never synced. You can wipe all local data at any time under My CV.
         </div>
 
         {notice && (
@@ -353,11 +364,13 @@ export function AccountSyncModal({
                   value={provider}
                   onChange={(e) => setProvider(e.target.value as AuthProviderKind)}
                 >
-                  <option value="local-server">
-                    Local HuntGrid Server ({backendOnline ? 'Online' : 'Offline'})
-                  </option>
                   {supabaseConfig && (
                     <option value="supabase">Supabase Cloud Auth</option>
+                  )}
+                  {(backendOnline || !supabaseConfig) && (
+                    <option value="local-server">
+                      Local HuntGrid Server ({backendOnline ? 'Online' : 'Offline'})
+                    </option>
                   )}
                 </select>
               </div>
@@ -418,7 +431,11 @@ export function AccountSyncModal({
               <button type="button" className="btn-secondary" onClick={onClose}>
                 Cancel
               </button>
-              <button type="submit" className="btn-primary" disabled={busy}>
+              <button
+                type="submit"
+                className="btn-primary"
+                disabled={busy || (provider === 'local-server' && !backendOnline)}
+              >
                 {mode === 'register' ? 'Create Account' : 'Sign In'}
               </button>
             </div>

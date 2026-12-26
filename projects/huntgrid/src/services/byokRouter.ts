@@ -634,7 +634,7 @@ async function executeRoutedAiTask<T>(params: {
     }
 
     const msg = err instanceof Error ? err.message : 'Unknown provider error';
-    // Never silently switch to another paid model or provider â€” always notify explicitly!
+    // Never silently switch to another paid model or provider — always notify explicitly!
     return finishWithLocal(
       'fallback',
       `${assignment.provider.toUpperCase()} (${assignment.model}) failed (${msg}). Did not switch paid models automatically; fell back to local deterministic mode.`
@@ -991,9 +991,18 @@ export async function runCoverLetterTask(params: {
       .filter(Boolean)
       .join(' | ');
 
+    const workModeLabels: Record<WorkMode, string> = {
+      'remote-worldwide': 'Remote (Worldwide)',
+      'remote-country': 'Remote',
+      'remote-region': 'Remote (Regional)',
+      hybrid: 'Hybrid',
+      onsite: 'On-site',
+    };
+    const workModeReadable = workModeLabels[opportunity.workMode] ?? opportunity.workMode;
+
     return `Dear ${opportunity.organization} Hiring Team,
 
-I am applying for the ${opportunity.title} opportunity (${opportunity.countryName ?? 'Remote'} â€” ${opportunity.workMode}). ${qualLine}${
+I am applying for the ${opportunity.title} opportunity (${opportunity.countryName ?? 'Remote'} — ${workModeReadable}). ${qualLine}${
       matched ? `My practical background includes ${matched}. ` : ''
     }${portfolioLine}I would welcome the chance to discuss how I can contribute to your team.
 
@@ -1396,10 +1405,10 @@ export async function runAiCvRewriteTask(params: {
   const modeInstruction: Record<CvRewriteMode, string> = {
     'write-for-me':
       fieldType === 'summary'
-        ? 'Write a concise, genuine 2â€“3 sentence professional CV summary (200â€“380 characters) using ONLY the candidate details provided.'
+        ? 'Write a concise, genuine 2–3 sentence professional CV summary (200–380 characters) using ONLY the candidate details provided.'
         : fieldType === 'education'
         ? 'Write 2 concise lines summarizing the qualification and relevant coursework or strengths mentioned. Never invent grades or subjects not provided.'
-        : 'Write 3â€“4 clean bullet points (prefixed with "â€¢ ") describing realistic day-to-day responsibilities for this role based strictly on the job title, employer, and notes given. Never fabricate specific percentages or revenue numbers.',
+        : 'Write 3–4 clean bullet points (prefixed with "• ") describing realistic day-to-day responsibilities for this role based strictly on the job title, employer, and notes given. Never fabricate specific percentages or revenue numbers.',
     impact:
       'Rewrite the text with stronger, clear action verbs and crisp scannable structure while preserving every factual detail.',
     results:
@@ -1407,7 +1416,7 @@ export async function runAiCvRewriteTask(params: {
     shorter:
       'Condense the text by ~35% into tighter, punchier recruiter-friendly phrasing without losing key facts.',
     grammar:
-      'Fix spelling, punctuation, capitalization, and grammar cleanly while keeping the userâ€™s original wording and facts intact.',
+      'Fix spelling, punctuation, capitalization, and grammar cleanly while keeping the user’s original wording and facts intact.',
     confident:
       'Rewrite in a clear, direct, confident professional tone without exaggerating or inventing credentials.',
   };
@@ -1421,7 +1430,7 @@ export async function runAiCvRewriteTask(params: {
       if (fieldType === 'work') {
         const roleLabel = contextTitle || desiredJobTitle || 'team member';
         const orgLabel = contextOrganization ? ` at ${contextOrganization}` : '';
-        return `â€¢ Carried out daily ${roleLabel} responsibilities${orgLabel} reliably and accurately.\nâ€¢ Assisted customers, colleagues, and supervisors with clear communication.\nâ€¢ Maintained clean, organised work standards and met daily schedules.`;
+        return `• Carried out daily ${roleLabel} responsibilities${orgLabel} reliably and accurately.\n• Assisted customers, colleagues, and supervisors with clear communication.\n• Maintained clean, organised work standards and met daily schedules.`;
       }
       if (fieldType === 'education') {
         const qual = contextTitle || profile.qualification || 'qualification';
@@ -1430,14 +1439,28 @@ export async function runAiCvRewriteTask(params: {
       return buildLocalSummaryDraft(profile, draft ?? { experience: '', education: '', desiredJobTitle });
     }
     if (mode === 'shorter') {
-      return cleaned.split('\n').slice(0, 3).map((l) => l.trim()).join('\n').slice(0, 260);
+      const lines = cleaned
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean);
+      const condensed = lines
+        .slice(0, Math.max(1, Math.min(2, lines.length)))
+        .map((l) => (l.length > 95 ? `${l.slice(0, 92).replace(/\s+\S*$/, '')}.` : l))
+        .join('\n');
+      return condensed.length < cleaned.length ? condensed : cleaned.slice(0, Math.max(60, Math.floor(cleaned.length * 0.7))).trim();
     }
-    // Simple local polish: tidy whitespace and capitalize first letter of lines
+    // Simple local polish: preserve bullet prefix cleanly while capitalising sentence start
     return cleaned
       .split('\n')
       .map((line) => {
         const t = line.trim().replace(/[ \t]{2,}/g, ' ');
-        return t ? t.charAt(0).toUpperCase() + t.slice(1) : '';
+        if (!t) return '';
+        const bulletMatch = t.match(/^([•*-]\s*)(.+)$/);
+        if (bulletMatch) {
+          const rest = bulletMatch[2].trim();
+          return `${bulletMatch[1]}${rest.charAt(0).toUpperCase()}${rest.slice(1)}`;
+        }
+        return t.charAt(0).toUpperCase() + t.slice(1);
       })
       .join('\n');
   };
@@ -1462,7 +1485,7 @@ export async function runAiCvRewriteTask(params: {
             .map((j) => `${j.title} at ${j.employer}`.trim())
             .join('; ')}`
         : null,
-      currentText.trim() ? `Current text:\n${currentText.trim()}` : 'Current text: (empty â€” write an honest starter draft)',
+      currentText.trim() ? `Current text:\n${currentText.trim()}` : 'Current text: (empty — write an honest starter draft)',
     ]
       .filter(Boolean)
       .join('\n'),

@@ -157,8 +157,8 @@ export function ByokModal({
               value={storageMode}
               onChange={(e) => setStorageMode(e.target.value as AiKeyStorageMode)}
             >
-              <option value="session-only">Session-only (Default)</option>
-              <option value="persistent-local-opt-in">Opt-in localStorage</option>
+              <option value="session-only">Tab only (Default)</option>
+              <option value="persistent-local-opt-in">Remember on this device</option>
             </select>
           </div>
         </div>

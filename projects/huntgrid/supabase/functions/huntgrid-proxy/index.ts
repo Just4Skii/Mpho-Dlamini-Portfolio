@@ -63,6 +63,13 @@ function getCorsHeaders(origin: string | null): Record<string, string> {
 
 function decodeEntities(raw: string): string {
   return raw
+    .replace(/\u00e2\u20ac\u2122/g, '’')
+    .replace(/\u00e2\u20ac\u02dc/g, '‘')
+    .replace(/\u00e2\u20ac\u0153/g, '“')
+    .replace(/\u00e2\u20ac\u009d/g, '”')
+    .replace(/\u00e2\u20ac\u201d/g, '—')
+    .replace(/\u00e2\u20ac\u201c/g, '–')
+    .replace(/\u00e2\u20ac\u00a2/g, '•')
     .replace(/&amp;/gi, '&')
     .replace(/&lt;/gi, '<')
     .replace(/&gt;/gi, '>')
@@ -550,39 +557,86 @@ Deno.serve(async (req: Request) => {
     } else {
       // WordPress REST feeds (Opportunities for Africans, YouthVillage, Scholars4Dev, Opportunities Corners, Berlin Startup Jobs)
       const list = await res.json();
-      const isBursary = sourceId === 'youthvillage-za';
-      const isScholarship =
-        sourceId === 'opportunities-for-africans' ||
-        sourceId === 'scholars4dev-global' ||
-        sourceId === 'opportunities-corners';
-      const countryCode =
-        sourceId === 'youthvillage-za' || sourceId === 'opportunities-for-africans'
-          ? 'ZA'
-          : sourceId === 'berlin-startup-jobs'
-          ? 'DE'
-          : null;
-      const countryName = countryCode === 'ZA' ? 'South Africa' : countryCode === 'DE' ? 'Germany' : null;
-      items = (Array.isArray(list) ? list : []).slice(0, 20).map((p: Record<string, unknown>) => {
-        const titleObj = (p.title as Record<string, unknown> | undefined)?.rendered;
-        const excerptObj = (p.excerpt as Record<string, unknown> | undefined)?.rendered;
-        return buildItem({
-          id: `edge-${sourceId}-${p.id}`,
-          title: stripHtml(titleObj) || target.name,
-          organization: target.name,
-          listingUrl: String(p.link ?? ''),
-          sourceId,
-          sourceName: target.name,
-          sourceCategory: isBursary || isScholarship ? 'funding-portal' : 'regional-job-api',
-          accessStatus: 'rss-or-directory',
-          category: isBursary ? 'Bursary' : isScholarship ? 'Scholarship' : 'Job',
-          countryCode,
-          countryName,
-          workMode: sourceId === 'berlin-startup-jobs' ? 'hybrid' : 'onsite',
-          remoteEligibility: countryName ? [countryName] : ['International'],
-          postedAtIso: safeIso(p.date_gmt || p.date),
-          description: stripHtml(excerptObj),
-        });
-      });
+      const oppSignalRe =
+        /\b(bursar(?:y|ies)|scholarship|fellowship|grant|funding|intern(?:ship)?|learnership|apprenticeship|graduate\s+program(?:me)?|trainee|vacanc(?:y|ies)|hiring|jobs?|careers?|recruitment|apply\s+now)\b/i;
+
+      items = (Array.isArray(list) ? list : [])
+        .slice(0, 25)
+        .map((p: Record<string, unknown>) => {
+          const titleObj = (p.title as Record<string, unknown> | undefined)?.rendered;
+          const excerptObj = (p.excerpt as Record<string, unknown> | undefined)?.rendered;
+          const cleanTitle = stripHtml(titleObj) || target.name;
+          const cleanExcerpt = stripHtml(excerptObj);
+          const combinedText = `${cleanTitle} ${cleanExcerpt}`;
+
+          // Filter out lifestyle / entertainment news articles (e.g. YouthVillage celebrity/pageant posts)
+          if (sourceId === 'youthvillage-za' && !oppSignalRe.test(combinedText)) {
+            return null;
+          }
+
+          let inferredCategory = 'Job';
+          if (/\bbursar(?:y|ies)\b/i.test(cleanTitle)) inferredCategory = 'Bursary';
+          else if (/\bscholarship|fellowship\b/i.test(cleanTitle)) inferredCategory = 'Scholarship';
+          else if (/\blearnership|apprenticeship\b/i.test(cleanTitle)) inferredCategory = 'Learnership';
+          else if (/\bintern(?:ship)?\b/i.test(cleanTitle)) inferredCategory = 'Internship';
+          else if (/\bgraduate\s+(?:program(?:me)?|trainee)\b/i.test(cleanTitle)) inferredCategory = 'Graduate Programme';
+          else if (sourceId === 'scholars4dev-global' || sourceId === 'opportunities-corners') inferredCategory = 'Scholarship';
+          else if (sourceId === 'youthvillage-za') inferredCategory = 'Bursary';
+
+          // Do not mislabel Nigerian/Kenyan/International opportunities as South Africa
+          let countryCode: string | null = null;
+          let countryName: string | null = null;
+          if (sourceId === 'berlin-startup-jobs') {
+            countryCode = 'DE';
+            countryName = 'Germany';
+          } else if (sourceId === 'youthvillage-za') {
+            countryCode = 'ZA';
+            countryName = 'South Africa';
+          } else if (/\bsouth\s+africa(?:n)?\b/i.test(combinedText)) {
+            countryCode = 'ZA';
+            countryName = 'South Africa';
+          } else if (/\bunited\s+kingdom|\buk\b/i.test(combinedText)) {
+            countryCode = 'GB';
+            countryName = 'United Kingdom';
+          } else if (/\bgermany|deutschland\b/i.test(combinedText)) {
+            countryCode = 'DE';
+            countryName = 'Germany';
+          } else if (/\bcanada\b/i.test(combinedText)) {
+            countryCode = 'CA';
+            countryName = 'Canada';
+          } else if (/\baustralia\b/i.test(combinedText)) {
+            countryCode = 'AU';
+            countryName = 'Australia';
+          } else if (/\bnetherlands\b/i.test(combinedText)) {
+            countryCode = 'NL';
+            countryName = 'Netherlands';
+          } else if (/\bunited\s+states|\busa\b/i.test(combinedText)) {
+            countryCode = 'US';
+            countryName = 'United States';
+          }
+
+          return buildItem({
+            id: `edge-${sourceId}-${p.id}`,
+            title: cleanTitle,
+            organization: target.name,
+            listingUrl: String(p.link ?? ''),
+            sourceId,
+            sourceName: target.name,
+            sourceCategory:
+              inferredCategory === 'Bursary' || inferredCategory === 'Scholarship'
+                ? 'funding-portal'
+                : 'regional-job-api',
+            accessStatus: 'rss-or-directory',
+            category: inferredCategory,
+            countryCode,
+            countryName,
+            workMode: sourceId === 'berlin-startup-jobs' ? 'hybrid' : 'onsite',
+            remoteEligibility: countryName ? [countryName] : ['International'],
+            postedAtIso: safeIso(p.date_gmt || p.date),
+            description: cleanExcerpt,
+          });
+        })
+        .filter((x): x is NonNullable<typeof x> => Boolean(x));
     }
 
     const usable = items.filter((i) => i.title && i.provenance.listingUrl.startsWith('http'));

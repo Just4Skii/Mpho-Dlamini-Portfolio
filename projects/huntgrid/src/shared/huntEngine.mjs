@@ -26,9 +26,24 @@ const HTML_ENTITIES = {
   '&bull;': '•',
 };
 
+const MOJIBAKE_FIXES = [
+  [/\u00e2\u20ac\u2122/g, '’'],
+  [/\u00e2\u20ac\u02dc/g, '‘'],
+  [/\u00e2\u20ac\u0153/g, '“'],
+  [/\u00e2\u20ac\u009d/g, '”'],
+  [/\u00e2\u20ac\u201d/g, '—'],
+  [/\u00e2\u20ac\u201c/g, '–'],
+  [/\u00e2\u20ac\u00a2/g, '•'],
+  [/\u00e2\u20ac\u00a6/g, '…'],
+  [/\u00c2\u00a0/g, ' '],
+];
+
 export function decodeHtmlEntities(input) {
   if (!input) return '';
   let current = String(input);
+  for (const [rx, replacement] of MOJIBAKE_FIXES) {
+    current = current.replace(rx, replacement);
+  }
   for (let pass = 0; pass < 3; pass += 1) {
     const next = current
       .replace(
@@ -317,7 +332,7 @@ const REGIONAL_REMOTE_REGEXES = [
 ];
 
 const RESTRICTION_SENTENCE_REGEX =
-  /\b(must (?:live|reside|be located|be based)|only open to|candidates? (?:must|located|based) in|residents? of|work authori[sz]ation in|eligible to work in|restricted to|located within)\s+([^.;\n]{2,80})/gi;
+  /\b(must (?:live|reside|be located|be based)|only open to|open exclusively to|candidates? (?:must|located|based|residing) in|residing in|residents? of|work authori[sz]ation in|eligible to work in|restricted to|located within|location\s*:)\s+([^.;\n]{2,100})/gi;
 
 export function detectLocationFromText(rawLocation) {
   if (!rawLocation || !String(rawLocation).trim()) {
@@ -441,19 +456,29 @@ export function normalizeLocationAndWorkMode(params) {
   }
 
   const combinedAll = `${combinedRaw} ${hint} ${restrictionSnippets.join(' ')}`.toLowerCase();
-  const hasRegionalCue = REGIONAL_REMOTE_REGEXES.some((rx) => rx.test(combinedAll));
+  const hasRegionalCue =
+    REGIONAL_REMOTE_REGEXES.some((rx) => rx.test(combinedAll)) ||
+    /\b(?:european\s+time\s*zone|utc\s+to\s+utc|cet\s+time\s*zone|us\s+time\s*zones?)\b/i.test(
+      descHead
+    );
+  const hasExplicitOnsiteCue =
+    /\b(?:on[- ]?site\b[^.\n]{0,40}\b(?:role|position|internship|job|only|required)|in[- ]person\s+interviews?\s+(?:are\s+)?required|not\s+remote|no\s+remote)\b/i.test(
+      `${title}\n${descHead}`
+    );
   const hasCountryRestrictionCue =
     mergedCountries.length > 0 ||
-    /\b(must live in|must reside in|only open to|residents of|us only|uk only|eu only)\b/i.test(
+    /\b(must live in|must reside in|only open to|open exclusively to|candidates residing in|residents of|us only|uk only|eu only)\b/i.test(
       `${title} ${combinedRaw} ${descHead}`
     );
 
   const hasRemoteSignal =
-    params?.isRemoteFlag === true ||
-    hint.includes('remote') ||
-    /\bremote\b|\banywhere\b|\bworldwide\b/i.test(combinedRaw);
+    !hasExplicitOnsiteCue &&
+    (params?.isRemoteFlag === true ||
+      hint.includes('remote') ||
+      /\bremote\b|\banywhere\b|\bworldwide\b/i.test(combinedRaw));
 
-  const hasHybridSignal = hint.includes('hybrid') || /\bhybrid\b/i.test(combinedRaw);
+  const hasHybridSignal =
+    !hasExplicitOnsiteCue && (hint.includes('hybrid') || /\bhybrid\b/i.test(combinedRaw));
 
   let workMode = 'onsite';
   if (hasHybridSignal) {

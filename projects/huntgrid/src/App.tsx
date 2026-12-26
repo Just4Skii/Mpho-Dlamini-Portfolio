@@ -1538,6 +1538,30 @@ export function App() {
                     activeSourceOptions={activeSourceOptions}
                   />
                 </div>
+                <div
+                  style={{
+                    position: 'sticky',
+                    bottom: 0,
+                    padding: '12px 16px',
+                    borderTop: '1px solid var(--border)',
+                    background: 'var(--bg-sheet)',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '10px',
+                  }}
+                >
+                  <span style={{ fontSize: '13px', color: 'var(--ink-secondary)', fontWeight: 600 }}>
+                    {rankedDiscoveryResults.length} matching
+                  </span>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    onClick={() => setFilterDrawerOpen(false)}
+                  >
+                    Show {rankedDiscoveryResults.length} results
+                  </button>
+                </div>
               </div>
             </div>
           )}

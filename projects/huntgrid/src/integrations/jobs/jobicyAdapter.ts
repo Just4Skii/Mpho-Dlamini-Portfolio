@@ -90,18 +90,37 @@ export async function fetchJobicyJobs(options?: {
           ((typeof j.salaryMin === 'number' && j.salaryMin > 0) ||
             (typeof j.salaryMax === 'number' && j.salaryMax > 0));
 
-        const compensation: CompensationData = hasSalary
-          ? {
-              minAmount:
-                typeof j.salaryMin === 'number' && j.salaryMin > 0 ? j.salaryMin : null,
-              maxAmount:
-                typeof j.salaryMax === 'number' && j.salaryMax > 0 ? j.salaryMax : null,
-              currency,
-              interval: interval ?? 'annual',
-              rawText: null,
-              isDisclosed: true,
-            }
-          : undisclosedCompensation(null);
+        // Guard against upstream Jobicy hourly-vs-annual corruption (e.g. $15-$25/hr reported as $353,000/yr)
+        const hourlyDescMatch = plainDesc.match(
+          /(\$|£|€)\s*(\d{1,3}(?:\.\d{1,2})?)\s*(?:to|-|–)\s*(?:\$|£|€)?\s*(\d{1,3}(?:\.\d{1,2})?)\s*(?:per\s+hour|\/\s*hr\b|\bhourly\b)/i
+        );
+        let compensation: CompensationData;
+        if (hourlyDescMatch && (!hasSalary || (j.salaryMax ?? 0) > 150000)) {
+          const symCurrency = normalizeCurrencyCode(hourlyDescMatch[1]) ?? currency ?? 'USD';
+          const hMin = Number.parseFloat(hourlyDescMatch[2]);
+          const hMax = Number.parseFloat(hourlyDescMatch[3]);
+          compensation = {
+            minAmount: Number.isFinite(hMin) ? hMin : null,
+            maxAmount: Number.isFinite(hMax) ? Math.max(hMin, hMax) : null,
+            currency: symCurrency,
+            interval: 'hourly',
+            rawText: hourlyDescMatch[0],
+            isDisclosed: true,
+          };
+        } else {
+          compensation = hasSalary
+            ? {
+                minAmount:
+                  typeof j.salaryMin === 'number' && j.salaryMin > 0 ? j.salaryMin : null,
+                maxAmount:
+                  typeof j.salaryMax === 'number' && j.salaryMax > 0 ? j.salaryMax : null,
+                currency,
+                interval: interval ?? 'annual',
+                rawText: null,
+                isDisclosed: true,
+              }
+            : undisclosedCompensation(null);
+        }
 
         const tags = [...(j.jobIndustry ?? []), ...(j.jobType ?? [])];
 

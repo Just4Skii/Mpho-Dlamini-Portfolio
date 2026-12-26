@@ -817,8 +817,32 @@ a:hover {
 .chip.active {
   background: var(--canopy-mid);
   border-color: var(--canopy-mid);
-  color: #ffffff;
+  color: #ffffff !important;
   font-weight: 700;
+}
+
+/* Clear top sticky nav on hero & tighten mobile Discover spacing so cards appear earlier */
+.search-header-inner {
+  padding-top: 24px;
+}
+
+@media (max-width: 640px) {
+  .search-header-inner {
+    padding-top: 14px;
+    padding-bottom: 14px;
+    gap: 10px;
+  }
+  .sky-wayfinding-inner {
+    padding-top: 10px;
+    padding-bottom: 10px;
+    gap: 8px;
+  }
+  .lens-strip {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    -webkit-overflow-scrolling: touch;
+  }
 }
 
 /* Badges */

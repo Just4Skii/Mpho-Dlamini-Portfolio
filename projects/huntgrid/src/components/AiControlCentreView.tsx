@@ -356,9 +356,9 @@ export function AiControlCentreView({
                     })
                   }
                 >
-                  <option value="session-only">Session-only (cleared when tab closes)</option>
+                  <option value="session-only">Tab only (cleared when tab closes)</option>
                   <option value="persistent-local-opt-in">
-                    Opt-in localStorage (persist on this device)
+                    Remember on this device
                   </option>
                 </select>
               </div>
