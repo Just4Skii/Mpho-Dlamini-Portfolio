@@ -366,7 +366,7 @@ export interface ExtractedCvReview {
   id: string;
   fileName: string;
   fileSizeBytes: number;
-  fileType: 'pdf' | 'docx' | 'txt' | 'md' | 'unknown';
+  fileType: 'pdf' | 'docx' | 'txt' | 'md' | 'image' | 'unknown';
   extractedAtIso: string;
   rawText: string;
   suggestedTitle: string;

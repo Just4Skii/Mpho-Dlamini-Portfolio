@@ -15,7 +15,7 @@ export const MAX_CV_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
 export const LOW_DENSITY_CHARS_PER_PAGE = 40;
 export const LOW_DENSITY_TOTAL_CHARS = 60;
 
-export type CvFileType = 'pdf' | 'docx' | 'txt' | 'md' | 'unknown';
+export type CvFileType = 'pdf' | 'docx' | 'txt' | 'md' | 'image' | 'unknown';
 
 export type CvParseErrorCode =
   | 'empty-file'
@@ -139,6 +139,14 @@ export function detectCvFileType(fileName: string, mimeType = ''): CvFileType {
   }
   if (lowerName.endsWith('.txt') || lowerMime === 'text/plain') {
     return 'txt';
+  }
+  if (
+    /\.(?:png|jpe?g|webp)$/i.test(lowerName) ||
+    lowerMime === 'image/png' ||
+    lowerMime === 'image/jpeg' ||
+    lowerMime === 'image/webp'
+  ) {
+    return 'image';
   }
   return 'unknown';
 }
@@ -784,6 +792,21 @@ export async function parseCvBuffer(
       errorCode: 'duplicate-upload',
       errorMessage: `Duplicate CV detected: "${fileName}" matches a CV already stored in your vault.`,
       recommendation: 'Switch to the existing profile or confirm if you want to create a separate career track copy.',
+    });
+  }
+
+  if (fileType === 'image') {
+    return buildErrorReview({
+      fileName,
+      fileSizeBytes: bytes.byteLength,
+      fileType,
+      fingerprint,
+      isDuplicate,
+      errorCode: 'scanned-pdf',
+      errorMessage:
+        'Image CV detected. Basic offline text reading cannot read text inside photos or scans.',
+      recommendation:
+        'Click "Deep AI Scan & Auto-Fill" using your Gemini, OpenAI, or OpenRouter key to OCR this image and fill your profile automatically.',
     });
   }
 

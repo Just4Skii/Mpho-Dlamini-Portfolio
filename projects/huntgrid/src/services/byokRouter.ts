@@ -24,13 +24,17 @@ import type {
   ApplicationIntelligenceReport,
   ByokProvider,
   CareerProfile,
+  CareerProfileKind,
   CountryCode,
+  ExperienceLevel,
   FilterState,
   MatchExplanation,
   Opportunity,
   OpportunityCategory,
   WorkMode,
 } from '../types';
+import { CV_TEMPLATES, type CvJob, type CvTemplateId } from './cvDocx';
+import { extractStructuredCvFields } from './cvParser';
 import {
   loadAiControlCenterState,
   saveAiControlCenterState,
@@ -285,12 +289,32 @@ export async function discoverProviderModels(
   }
 }
 
+export interface MultimodalAttachment {
+  mimeType: string;
+  base64Data: string;
+}
+
+export function bytesToBase64(bytes: Uint8Array): string {
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const slice = bytes.subarray(i, Math.min(i + chunkSize, bytes.length));
+    binary += String.fromCharCode(...slice);
+  }
+  if (typeof btoa === 'function') {
+    return btoa(binary);
+  }
+  // Node.js test runtime fallback
+  return Buffer.from(bytes).toString('base64');
+}
+
 async function callProviderCompletion(params: {
   provider: ByokProvider;
   apiKey: string;
   model: string;
   systemPrompt: string;
   userPrompt: string;
+  attachment?: MultimodalAttachment;
   temperature?: number;
   maxTokens?: number;
   signal?: AbortSignal;
@@ -301,12 +325,24 @@ async function callProviderCompletion(params: {
     model,
     systemPrompt,
     userPrompt,
+    attachment,
     temperature = 0.3,
     maxTokens = 450,
     signal,
   } = params;
 
   if (provider === 'gemini') {
+    const userParts: Array<Record<string, unknown>> = [];
+    if (attachment) {
+      userParts.push({
+        inline_data: {
+          mime_type: attachment.mimeType,
+          data: attachment.base64Data,
+        },
+      });
+    }
+    userParts.push({ text: userPrompt });
+
     const res = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
         model
@@ -325,7 +361,7 @@ async function callProviderCompletion(params: {
           contents: [
             {
               role: 'user',
-              parts: [{ text: userPrompt }],
+              parts: userParts,
             },
           ],
           generationConfig: {
@@ -361,12 +397,25 @@ async function callProviderCompletion(params: {
     headers['X-Title'] = 'HuntGrid Opportunity Intelligence';
   }
 
+  const userContent: unknown =
+    attachment && attachment.mimeType.startsWith('image/')
+      ? [
+          { type: 'text', text: userPrompt },
+          {
+            type: 'image_url',
+            image_url: {
+              url: `data:${attachment.mimeType};base64,${attachment.base64Data}`,
+            },
+          },
+        ]
+      : userPrompt;
+
   const reasoning = isReasoningModel(model);
   const requestPayload: Record<string, unknown> = {
     model,
     messages: [
       { role: 'system', content: systemPrompt },
-      { role: 'user', content: userPrompt },
+      { role: 'user', content: userContent },
     ],
   };
 
@@ -446,6 +495,7 @@ async function executeRoutedAiTask<T>(params: {
   role: AiAgentRole;
   systemPrompt: string;
   userPrompt: string;
+  attachment?: MultimodalAttachment;
   parseLiveOutput: (rawText: string) => T;
   buildLocalFallback: () => T;
   state?: AiControlCenterState;
@@ -543,6 +593,7 @@ async function executeRoutedAiTask<T>(params: {
       model: assignment.model,
       systemPrompt: `${GROUNDING_SYSTEM_RULE}\n\n${params.systemPrompt}`,
       userPrompt: params.userPrompt,
+      attachment: params.attachment,
       temperature: params.temperature,
       maxTokens: params.maxTokens,
       signal: params.signal,
@@ -960,6 +1011,333 @@ ${contactFooter}`;
     userPrompt: buildCoverLetterAiPrompt({ opportunity, profile, match }),
     parseLiveOutput: (rawText) => rawText,
     buildLocalFallback: localDraft,
+  });
+}
+
+/* -------------------------------------------------------------------------- */
+/* Deep AI CV OCR & Profile Auto-Fill + Guided AI CV Draft Assistant          */
+/* -------------------------------------------------------------------------- */
+
+const VALID_CAREER_KINDS: ReadonlySet<CareerProfileKind> = new Set([
+  'general',
+  'graduate-bursary',
+  'support-ops',
+  'healthcare',
+  'finance-business',
+  'hospitality-retail',
+  'trades-logistics',
+  'education-public',
+  'it-dev',
+  'custom',
+]);
+
+const VALID_EXPERIENCE_LEVELS: ReadonlySet<ExperienceLevel> = new Set([
+  'student-nqf-6-7',
+  'graduate-entry',
+  'junior-1-2',
+  'mid-3-plus',
+  'senior-lead',
+  'unknown',
+]);
+
+const VALID_COUNTRY_CODES: ReadonlySet<CountryCode> = new Set([
+  'ZA',
+  'GB',
+  'US',
+  'CA',
+  'DE',
+  'AU',
+  'NL',
+]);
+
+export interface DeepCvAutofillResult {
+  fullName: string;
+  email: string;
+  phone: string;
+  city: string;
+  countryCode: CountryCode | null;
+  category: CareerProfileKind;
+  qualification: string;
+  experienceLevel: ExperienceLevel;
+  summary: string;
+  skills: string[];
+  languages: string[];
+  targetRoles: string[];
+  education: string;
+  jobs: CvJob[];
+  rawText: string;
+}
+
+function parseJsonObjectSafe(rawText: string): Record<string, unknown> | null {
+  const stripped = rawText.replace(/```json|```/gi, '').trim();
+  const start = stripped.indexOf('{');
+  const end = stripped.lastIndexOf('}');
+  if (start < 0 || end <= start) return null;
+  try {
+    const parsed = JSON.parse(stripped.slice(start, end + 1)) as unknown;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function cleanStringArray(value: unknown, limit = 20): string[] {
+  if (!Array.isArray(value)) return [];
+  return Array.from(
+    new Set(
+      value
+        .filter((x): x is string => typeof x === 'string')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    )
+  ).slice(0, limit);
+}
+
+function cleanJobsArray(value: unknown): CvJob[] {
+  if (!Array.isArray(value)) return [];
+  const out: CvJob[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const title = typeof obj.title === 'string' ? obj.title.trim() : '';
+    const employer = typeof obj.employer === 'string' ? obj.employer.trim() : '';
+    const dates = typeof obj.dates === 'string' ? obj.dates.trim() : '';
+    const duties = typeof obj.duties === 'string' ? obj.duties.trim() : '';
+    if (title || employer || duties) {
+      out.push({ title, employer, dates, duties });
+    }
+    if (out.length >= 8) break;
+  }
+  return out;
+}
+
+/**
+ * Deeply OCRs / reads an uploaded CV (PDF, DOCX, TXT, or CV photo) using the user's BYOK AI key
+ * so scanned PDFs, complex multi-column layouts, and photos auto-fill the profile & CV builder.
+ * Gemini natively accepts PDF and image bytes; OpenAI/OpenRouter accept image data URLs and text.
+ */
+export async function runDeepCvOcrAndAutofillTask(params: {
+  fileName: string;
+  mimeType: string;
+  bytes?: Uint8Array;
+  extractedText?: string;
+  state?: AiControlCenterState;
+  signal?: AbortSignal;
+  onStateChange?: (next: AiControlCenterState) => void;
+}): Promise<AiTaskResult<DeepCvAutofillResult>> {
+  const currentState = params.state ?? loadAiControlCenterState();
+  const assignment = currentState.assignments['cv-matching'];
+  const lowerMime = params.mimeType.toLowerCase();
+  const isPdf = lowerMime === 'application/pdf' || params.fileName.toLowerCase().endsWith('.pdf');
+  const isImage =
+    lowerMime.startsWith('image/') || /\.(?:png|jpe?g|webp)$/i.test(params.fileName);
+
+  const buildLocalFallback = (): DeepCvAutofillResult => {
+    const text = (params.extractedText ?? '').trim();
+    const extracted = extractStructuredCvFields(text);
+    const emailMatch = text.match(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i);
+    const phoneMatch = text.match(/(?:\+\d{1,3}[\s.-]?|\b0\d{2}[\s.-]?)\d{3}[\s.-]?\d{4}\b/);
+    return {
+      fullName: '',
+      email: emailMatch?.[0] ?? '',
+      phone: phoneMatch?.[0] ?? '',
+      city: '',
+      countryCode: null,
+      category: 'general',
+      qualification: extracted.qualifications[0] ?? '',
+      experienceLevel: 'unknown',
+      summary: extracted.summary,
+      skills: extracted.skills,
+      languages: extracted.languages.length > 0 ? extracted.languages : ['English'],
+      targetRoles: extracted.titles,
+      education: extracted.qualifications.join('\n'),
+      jobs: [],
+      rawText: text,
+    };
+  };
+
+  let attachment: MultimodalAttachment | undefined;
+  if (params.bytes && params.bytes.byteLength > 0 && params.bytes.byteLength <= 8 * 1024 * 1024) {
+    if (isImage) {
+      const normalizedMime = lowerMime.startsWith('image/')
+        ? lowerMime
+        : params.fileName.toLowerCase().endsWith('.png')
+        ? 'image/png'
+        : params.fileName.toLowerCase().endsWith('.webp')
+        ? 'image/webp'
+        : 'image/jpeg';
+      attachment = {
+        mimeType: normalizedMime,
+        base64Data: bytesToBase64(params.bytes),
+      };
+    } else if (isPdf && assignment.provider === 'gemini') {
+      attachment = {
+        mimeType: 'application/pdf',
+        base64Data: bytesToBase64(params.bytes),
+      };
+    }
+  }
+
+  const textSnippet = (params.extractedText ?? '').trim().slice(0, 14000);
+  if (!attachment && !textSnippet) {
+    // Scanned PDF with non-Gemini provider and zero selectable text
+    const fallback = buildLocalFallback();
+    return {
+      data: fallback,
+      mode: 'local-deterministic',
+      status: 'fallback',
+      providerUsed: 'local-deterministic',
+      modelUsed: 'huntgrid-local-deterministic',
+      notification:
+        'Scanned PDF OCR works natively with a Google Gemini key (free tier available). For OpenAI/OpenRouter, upload a clear PNG/JPG photo of your CV page or a Word (.docx) file.',
+      aborted: false,
+      updatedState: currentState,
+    };
+  }
+
+  return executeRoutedAiTask<DeepCvAutofillResult>({
+    role: 'cv-matching',
+    state: currentState,
+    signal: params.signal,
+    onStateChange: params.onStateChange,
+    attachment,
+    maxTokens: 1200,
+    temperature: 0.1,
+    systemPrompt:
+      'You are an accurate CV OCR and structured profile extractor for EVERY industry (healthcare, retail, trades, hospitality, finance, admin, education, logistics, bursaries, and IT). Read ONLY facts actually present in the document. Never invent skills, jobs, or qualifications. Skip skills the candidate says they lack. Return ONLY valid JSON matching this schema: {"fullName": string, "email": string, "phone": string, "city": string, "countryCode": "ZA"|"GB"|"US"|"CA"|"DE"|"AU"|"NL"|null, "category": "general"|"graduate-bursary"|"support-ops"|"healthcare"|"finance-business"|"hospitality-retail"|"trades-logistics"|"education-public"|"it-dev"|"custom", "qualification": string, "experienceLevel": "student-nqf-6-7"|"graduate-entry"|"junior-1-2"|"mid-3-plus"|"senior-lead"|"unknown", "summary": string, "skills": string[], "languages": string[], "targetRoles": string[], "education": string, "jobs": [{"title": string, "employer": string, "dates": string, "duties": string}], "rawText": string}.',
+    userPrompt: attachment
+      ? `Deeply OCR and extract all CV details from the attached file "${params.fileName}".${
+          textSnippet ? `\n\nSupplementary extracted text:\n${textSnippet.slice(0, 4000)}` : ''
+        }`
+      : `Extract all structured CV details from "${params.fileName}":\n\n${textSnippet}`,
+    parseLiveOutput: (rawOutput) => {
+      const fallback = buildLocalFallback();
+      const obj = parseJsonObjectSafe(rawOutput);
+      if (!obj) return fallback;
+
+      const rawCat = typeof obj.category === 'string' ? (obj.category as CareerProfileKind) : 'general';
+      const rawExp =
+        typeof obj.experienceLevel === 'string'
+          ? (obj.experienceLevel as ExperienceLevel)
+          : 'unknown';
+      const rawCountry =
+        typeof obj.countryCode === 'string' ? (obj.countryCode.toUpperCase() as CountryCode) : null;
+
+      return {
+        fullName: typeof obj.fullName === 'string' ? obj.fullName.trim() : fallback.fullName,
+        email: typeof obj.email === 'string' ? obj.email.trim() : fallback.email,
+        phone: typeof obj.phone === 'string' ? obj.phone.trim() : fallback.phone,
+        city: typeof obj.city === 'string' ? obj.city.trim() : fallback.city,
+        countryCode: rawCountry && VALID_COUNTRY_CODES.has(rawCountry) ? rawCountry : null,
+        category: VALID_CAREER_KINDS.has(rawCat) ? rawCat : 'general',
+        qualification:
+          typeof obj.qualification === 'string'
+            ? obj.qualification.trim()
+            : fallback.qualification,
+        experienceLevel: VALID_EXPERIENCE_LEVELS.has(rawExp) ? rawExp : 'unknown',
+        summary: typeof obj.summary === 'string' ? obj.summary.trim() : fallback.summary,
+        skills: cleanStringArray(obj.skills, 25),
+        languages:
+          cleanStringArray(obj.languages, 10).length > 0
+            ? cleanStringArray(obj.languages, 10)
+            : fallback.languages,
+        targetRoles: cleanStringArray(obj.targetRoles, 8),
+        education: typeof obj.education === 'string' ? obj.education.trim() : fallback.education,
+        jobs: cleanJobsArray(obj.jobs),
+        rawText:
+          typeof obj.rawText === 'string' && obj.rawText.trim().length > 20
+            ? obj.rawText.trim()
+            : fallback.rawText ||
+              [
+                typeof obj.fullName === 'string' ? obj.fullName : '',
+                typeof obj.summary === 'string' ? obj.summary : '',
+                typeof obj.education === 'string' ? obj.education : '',
+              ]
+                .filter(Boolean)
+                .join('\n\n'),
+      };
+    },
+    buildLocalFallback,
+  });
+}
+
+export interface AiCvDraftResult {
+  summary: string;
+  jobs: CvJob[];
+  education: string;
+  skills: string[];
+  qualification: string;
+  targetRoles: string[];
+  references: string;
+}
+
+/**
+ * Guided AI CV Builder Assistant: turns plain-English notes from the user into a clean,
+ * honest, single-column CV matching their chosen regional format (Classic, Modern, Graduate,
+ * US/Canada, UK, Australian, or German Lebenslauf). Never invents employers, dates, or degrees.
+ */
+export async function runAiCvDraftAssistantTask(params: {
+  userNotes: string;
+  templateId: CvTemplateId;
+  profile: CareerProfile;
+  state?: AiControlCenterState;
+  signal?: AbortSignal;
+  onStateChange?: (next: AiControlCenterState) => void;
+}): Promise<AiTaskResult<AiCvDraftResult>> {
+  const template = CV_TEMPLATES[params.templateId] ?? CV_TEMPLATES.classic;
+  const notes = params.userNotes.trim();
+
+  const buildLocalFallback = (): AiCvDraftResult => {
+    const extracted = extractStructuredCvFields(notes);
+    return {
+      summary: notes.slice(0, 320),
+      jobs: [],
+      education: extracted.qualifications.join('\n') || params.profile.qualification,
+      skills: Array.from(new Set([...params.profile.skills, ...extracted.skills])),
+      qualification: extracted.qualifications[0] || params.profile.qualification,
+      targetRoles: Array.from(new Set([...params.profile.targetRoles, ...extracted.titles])),
+      references: params.templateId === 'au' ? 'Available upon request.' : '',
+    };
+  };
+
+  return executeRoutedAiTask<AiCvDraftResult>({
+    role: 'cover-letter',
+    state: params.state,
+    signal: params.signal,
+    onStateChange: params.onStateChange,
+    maxTokens: 1000,
+    temperature: 0.3,
+    systemPrompt: `You are a helpful, honest CV writer for everyday job seekers across all industries. Format the candidate's real background cleanly for the "${template.label}" template (${template.paper === 'letter' ? 'US Letter' : 'A4'}${params.templateId === 'de' ? ', write concise German Lebenslauf phrasing if appropriate' : ''}). STRICT RULE: Never invent employers, job titles, dates, degrees, or certificates that the user did not mention. Polish grammar and make bullet duties clear and ATS-friendly. Return ONLY valid JSON: {"summary": string, "jobs": [{"title": string, "employer": string, "dates": string, "duties": string}], "education": string, "skills": string[], "qualification": string, "targetRoles": string[], "references": string}.`,
+    userPrompt: [
+      `Selected CV format: ${template.label}`,
+      `Category: ${params.profile.kind}`,
+      `Existing skills: ${params.profile.skills.join(', ') || 'None yet'}`,
+      `Existing qualification: ${params.profile.qualification || 'None yet'}`,
+      `What the user shared about themselves:`,
+      notes || 'No extra notes provided; organize existing profile details cleanly.',
+    ].join('\n'),
+    parseLiveOutput: (rawOutput) => {
+      const fallback = buildLocalFallback();
+      const obj = parseJsonObjectSafe(rawOutput);
+      if (!obj) return fallback;
+      const skills = cleanStringArray(obj.skills, 20);
+      const targetRoles = cleanStringArray(obj.targetRoles, 8);
+      return {
+        summary: typeof obj.summary === 'string' ? obj.summary.trim() : fallback.summary,
+        jobs: cleanJobsArray(obj.jobs),
+        education: typeof obj.education === 'string' ? obj.education.trim() : fallback.education,
+        skills: skills.length > 0 ? skills : fallback.skills,
+        qualification:
+          typeof obj.qualification === 'string' && obj.qualification.trim()
+            ? obj.qualification.trim()
+            : fallback.qualification,
+        targetRoles: targetRoles.length > 0 ? targetRoles : fallback.targetRoles,
+        references: typeof obj.references === 'string' ? obj.references.trim() : fallback.references,
+      };
+    },
+    buildLocalFallback,
   });
 }
 

@@ -1464,6 +1464,9 @@ export function App() {
           <CvVaultView
             profiles={profiles}
             activeProfileId={activeProfile.id}
+            aiState={aiState}
+            onUpdateAiState={handleUpdateAiState}
+            onOpenAiSettings={() => setShowQuickByok(true)}
             onSelectProfile={(id) =>
               handleUpdatePreferences({ ...preferences, activeProfileId: id })
             }
