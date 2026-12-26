@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  buildCoverLetterAiPrompt,
   runApplicationIntelligenceSummaryTask,
   runCoverLetterTask,
 } from '../services/byokRouter';
@@ -31,6 +32,7 @@ import type {
   TrackedApplication,
 } from '../types';
 import { EvidenceBadge, LifecycleBadge, Sheet } from './ui/EditorialPrimitives';
+import { isCareerProfileConfigured } from '../utils/profileHelpers';
 import { WildernessCanopyBackdrop } from './WildernessCanopyBackdrop';
 
 export interface OpportunityDossierBodyProps {
@@ -91,6 +93,7 @@ export function OpportunityDossierBody({
   );
   const [generatingCover, setGeneratingCover] = useState(false);
   const [coverNotice, setCoverNotice] = useState<string | null>(null);
+  const [pendingCoverPreview, setPendingCoverPreview] = useState<string | null>(null);
   const [intelSummary, setIntelSummary] = useState<string | null>(null);
   const [generatingIntel, setGeneratingIntel] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -143,7 +146,13 @@ export function OpportunityDossierBody({
     });
   };
 
-  const handleGenerateCoverNote = async () => {
+  const coverAssignment = aiState.assignments['cover-letter'];
+  const hasLiveCoverKey =
+    coverAssignment.enabled &&
+    aiState.keys[coverAssignment.provider].apiKey.trim().length >= 8;
+
+  const executeCoverNoteDraft = async () => {
+    setPendingCoverPreview(null);
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -169,6 +178,14 @@ export function OpportunityDossierBody({
     } finally {
       setGeneratingCover(false);
     }
+  };
+
+  const handleGenerateCoverNote = async () => {
+    if (hasLiveCoverKey) {
+      setPendingCoverPreview(buildCoverLetterAiPrompt({ opportunity: opp, profile, match }));
+      return;
+    }
+    await executeCoverNoteDraft();
   };
 
   const handleSynthesiseIntel = async () => {
@@ -205,9 +222,11 @@ export function OpportunityDossierBody({
         <WildernessCanopyBackdrop imageSrc="./assets/wilderness-ridge.jpg" variant="header" />
         <div style={{ minWidth: 0, flex: 1 }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
-            <span className="badge badge-emerald tabular">
-              {match.overallScore}% CV match
-            </span>
+            {isCareerProfileConfigured(profile) && (
+              <span className="badge badge-emerald tabular">
+                {match.overallScore}% CV match
+              </span>
+            )}
             <span className="badge">{opp.category}</span>
             <LifecycleBadge status={opp.listingStatus} />
           </div>
@@ -631,43 +650,58 @@ export function OpportunityDossierBody({
         {activeTab === 'preparation' && (
           <div className="drawer-tab-panel">
             <Sheet>
-              <div style={{ marginBottom: '10px' }}>
-                <div className="editorial-kicker">Matched against active profile</div>
-                <h3 style={{ fontSize: '17px', fontWeight: 600 }}>
-                  {profile.label} — {match.overallScore}% match
-                </h3>
-              </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
-                {match.dimensions.map((dim) => (
-                  <div
-                    key={dim.name}
-                    style={{
-                      padding: '9px 11px',
-                      borderRadius: 'var(--radius)',
-                      border: '1px solid var(--rule-subtle)',
-                      background: 'var(--bg-canvas)',
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        fontSize: '13px',
-                        fontWeight: 600,
-                      }}
-                    >
-                      <span>{dim.label}</span>
-                      <span className="tabular">
-                        {dim.score}% ({dim.status})
-                      </span>
-                    </div>
-                    <div style={{ fontSize: '12.5px', color: 'var(--ink-secondary)', marginTop: '2px' }}>
-                      {dim.explanation}
-                    </div>
+              {isCareerProfileConfigured(profile) ? (
+                <>
+                  <div style={{ marginBottom: '10px' }}>
+                    <div className="editorial-kicker">Matched against active profile</div>
+                    <h3 style={{ fontSize: '17px', fontWeight: 600 }}>
+                      {profile.label} — {match.overallScore}% match
+                    </h3>
                   </div>
-                ))}
-              </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '7px' }}>
+                    {match.dimensions.map((dim) => (
+                      <div
+                        key={dim.name}
+                        style={{
+                          padding: '9px 11px',
+                          borderRadius: 'var(--radius)',
+                          border: '1px solid var(--rule-subtle)',
+                          background: 'var(--bg-canvas)',
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            fontSize: '13px',
+                            fontWeight: 600,
+                          }}
+                        >
+                          <span>{dim.label}</span>
+                          <span className="tabular">
+                            {dim.score}% ({dim.status})
+                          </span>
+                        </div>
+                        <div style={{ fontSize: '12.5px', color: 'var(--ink-secondary)', marginTop: '2px' }}>
+                          {dim.explanation}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <div>
+                  <div className="editorial-kicker">Personal match score</div>
+                  <h3 style={{ fontSize: '17px', fontWeight: 600, marginBottom: '6px' }}>
+                    Add a CV or skills to see your match score
+                  </h3>
+                  <p style={{ fontSize: '13.5px', color: 'var(--ink-secondary)', margin: 0 }}>
+                    No CV or skills are saved yet on your active profile. Upload a PDF or Word CV under{' '}
+                    <strong>My CV</strong> to see how your experience lines up with this role.
+                  </p>
+                </div>
+              )}
             </Sheet>
 
             <Sheet>
@@ -764,6 +798,58 @@ export function OpportunityDossierBody({
                   </button>
                 </div>
               </div>
+
+              {pendingCoverPreview && (
+                <div
+                  role="region"
+                  aria-label="Review data before sending to AI"
+                  style={{
+                    padding: '12px',
+                    borderRadius: 'var(--radius)',
+                    border: '1.5px solid var(--border-strong)',
+                    background: 'var(--bg-tint)',
+                    marginBottom: '10px',
+                  }}
+                >
+                  <div style={{ fontWeight: 700, fontSize: '13px', marginBottom: '4px' }}>
+                    Review what will be sent to {coverAssignment.provider} ({coverAssignment.model})
+                  </div>
+                  <p style={{ fontSize: '12px', color: 'var(--ink-secondary)', marginBottom: '8px' }}>
+                    Emails, phone numbers, ID numbers, and street addresses have been stripped automatically.
+                  </p>
+                  <pre
+                    style={{
+                      whiteSpace: 'pre-wrap',
+                      fontSize: '12px',
+                      maxHeight: '160px',
+                      overflowY: 'auto',
+                      padding: '8px',
+                      borderRadius: 'var(--radius-sm)',
+                      background: '#ffffff',
+                      border: '1px solid var(--rule)',
+                      marginBottom: '8px',
+                    }}
+                  >
+                    {pendingCoverPreview}
+                  </pre>
+                  <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => setPendingCoverPreview(null)}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      onClick={() => void executeCoverNoteDraft()}
+                    >
+                      Confirm &amp; Send to AI
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {coverNotice && (
                 <div

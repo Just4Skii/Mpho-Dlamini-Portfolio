@@ -196,36 +196,56 @@ function removeKey(area: 'local' | 'session', key: string): void {
   }
 }
 
+const RETIRED_STORAGE_MODEL_MAP: Record<string, string> = {
+  'gemini-2.5-flash': 'gemini-3.5-flash-lite',
+  'gemini-2.5-pro': 'gemini-3.8-flash',
+  'gemini-2.0-flash': 'gemini-3.5-flash-lite',
+  'google/gemini-2.5-flash': 'google/gemini-3.5-flash-lite',
+  'google/gemini-2.5-pro': 'google/gemini-3.8-flash',
+  'google/gemini-2.0-flash': 'google/gemini-3.5-flash-lite',
+  'google/gemini-2.0-flash-001': 'google/gemini-3.5-flash-lite',
+};
+
+let lastAiModelMigrationNotice: string | null = null;
+
+export function getAiModelMigrationNotice(): string | null {
+  return lastAiModelMigrationNotice;
+}
+
+export function clearAiModelMigrationNotice(): void {
+  lastAiModelMigrationNotice = null;
+}
+
 export function createDefaultAiAssignments(): Record<AiAgentRole, AiModelAssignment> {
   return {
     'search-intent': {
       role: 'search-intent',
       provider: 'gemini',
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash-lite',
       enabled: true,
     },
     'query-expansion': {
       role: 'query-expansion',
       provider: 'gemini',
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash-lite',
       enabled: true,
     },
     'cv-matching': {
       role: 'cv-matching',
       provider: 'gemini',
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash-lite',
       enabled: true,
     },
     'application-intelligence': {
       role: 'application-intelligence',
       provider: 'gemini',
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash-lite',
       enabled: true,
     },
     'cover-letter': {
       role: 'cover-letter',
       provider: 'gemini',
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash-lite',
       enabled: true,
     },
   };
@@ -775,8 +795,16 @@ export function saveAiProviderKeys(keys: Record<ByokProvider, ByokProviderKey>):
     }
   }
 
-  writeJson('session', STORAGE_KEYS.aiKeysSession, sessionPayload);
-  writeJson('local', STORAGE_KEYS.aiKeysPersistent, persistentPayload);
+  if (Object.keys(sessionPayload).length === 0) {
+    removeKey('session', STORAGE_KEYS.aiKeysSession);
+  } else {
+    writeJson('session', STORAGE_KEYS.aiKeysSession, sessionPayload);
+  }
+  if (Object.keys(persistentPayload).length === 0) {
+    removeKey('local', STORAGE_KEYS.aiKeysPersistent);
+  } else {
+    writeJson('local', STORAGE_KEYS.aiKeysPersistent, persistentPayload);
+  }
 }
 
 export function clearAiProviderKey(provider?: ByokProvider): Record<ByokProvider, ByokProviderKey> {
@@ -785,15 +813,30 @@ export function clearAiProviderKey(provider?: ByokProvider): Record<ByokProvider
     removeKey('local', STORAGE_KEYS.aiKeysPersistent);
     return createDefaultAiControlCenterState().keys;
   }
-  const current = loadAiProviderKeys();
-  current[provider] = {
-    provider,
-    apiKey: '',
-    storageMode: 'session-only',
-    verifiedAtIso: null,
-  };
-  saveAiProviderKeys(current);
-  return current;
+  // Explicitly scrub from BOTH sessionStorage and localStorage
+  const sessionMap = readJson<Partial<Record<ByokProvider, ByokProviderKey>>>(
+    'session',
+    STORAGE_KEYS.aiKeysSession,
+    {}
+  );
+  const localMap = readJson<Partial<Record<ByokProvider, ByokProviderKey>>>(
+    'local',
+    STORAGE_KEYS.aiKeysPersistent,
+    {}
+  );
+  delete sessionMap[provider];
+  delete localMap[provider];
+  if (Object.keys(sessionMap).length === 0) {
+    removeKey('session', STORAGE_KEYS.aiKeysSession);
+  } else {
+    writeJson('session', STORAGE_KEYS.aiKeysSession, sessionMap);
+  }
+  if (Object.keys(localMap).length === 0) {
+    removeKey('local', STORAGE_KEYS.aiKeysPersistent);
+  } else {
+    writeJson('local', STORAGE_KEYS.aiKeysPersistent, localMap);
+  }
+  return loadAiProviderKeys();
 }
 
 export function loadAiControlCenterState(): AiControlCenterState {
@@ -804,12 +847,35 @@ export function loadAiControlCenterState(): AiControlCenterState {
   }>('local', STORAGE_KEYS.aiAssignmentsAndBudget, {});
   const usageLog = readJson<AiUsageRecord[]>('local', STORAGE_KEYS.aiUsageLog, []);
 
+  const mergedAssignments: AiControlCenterState['assignments'] = {
+    ...defaults.assignments,
+    ...(storedConfig.assignments ?? {}),
+  };
+
+  const migratedPairs = new Set<string>();
+  for (const role of Object.keys(mergedAssignments) as AiAgentRole[]) {
+    const entry = mergedAssignments[role];
+    const replacement = RETIRED_STORAGE_MODEL_MAP[entry.model];
+    if (replacement) {
+      migratedPairs.add(`${entry.model} -> ${replacement}`);
+      mergedAssignments[role] = { ...entry, model: replacement };
+    }
+  }
+
+  if (migratedPairs.size > 0) {
+    lastAiModelMigrationNotice = `Updated retired AI model setting(s): ${Array.from(migratedPairs).join(', ')}.`;
+    writeJson('local', STORAGE_KEYS.aiAssignmentsAndBudget, {
+      assignments: mergedAssignments,
+      budget: {
+        ...defaults.budget,
+        ...(storedConfig.budget ?? {}),
+      },
+    });
+  }
+
   return {
     keys: loadAiProviderKeys(),
-    assignments: {
-      ...defaults.assignments,
-      ...(storedConfig.assignments ?? {}),
-    },
+    assignments: mergedAssignments,
     budget: {
       ...defaults.budget,
       ...(storedConfig.budget ?? {}),

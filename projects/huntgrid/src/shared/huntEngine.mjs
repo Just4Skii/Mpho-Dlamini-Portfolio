@@ -207,13 +207,31 @@ export const SUPPORTED_COUNTRIES_META = {
   },
 };
 
-const COUNTRY_PATTERN_LIST = [
+const EXPLICIT_COUNTRY_OR_REGION_PATTERNS = [
   {
     code: 'ZA',
     regexes: [
       /\bsouth africa\b/i,
-      /\b(johannesburg|cape town|durban|pretoria|gauteng|western cape|kwazulu-natal|kzn|stellenbosch|gqeberha|port elizabeth|bloemfontein|northern cape|eastern cape|limpopo|mpumalanga|free state)\b/i,
-      /\b(za only|based in za|live in za|south african residents?)\b/i,
+      /\b(gauteng|western cape|kwazulu-natal|kzn|northern cape|eastern cape|limpopo|mpumalanga|free state)\b/i,
+      /\b(za only|based in za|live in za|south african residents?|\(za\)|,\s*za\b)/i,
+    ],
+  },
+  {
+    code: 'US',
+    regexes: [
+      /\b(united states|u\.s\.a?\.|usa)\b/i,
+      /\b(california|texas|washington,\s*dc|massachusetts|colorado|new york state|illinois|florida|virginia|north carolina|georgia,\s*us)\b/i,
+      /,\s*(?:AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC)\b/,
+      /\b(in the us|us only|u\.s\. only|remote us|remote,\s*us|must live in the us|based in the us|us residents?|\(us\)|,\s*us\b)/i,
+    ],
+  },
+  {
+    code: 'CA',
+    regexes: [
+      /\bcanada\b/i,
+      /\b(ontario|british columbia|quebec|alberta|manitoba|nova scotia|saskatchewan)\b/i,
+      /,\s*(?:ON|BC|QC|AB|MB|NS|SK|NB|NL|PE)\b/,
+      /\b(in canada|canada only|remote canada|canadian residents?|\(ca\)|,\s*ca\b)/i,
     ],
   },
   {
@@ -221,48 +239,65 @@ const COUNTRY_PATTERN_LIST = [
     regexes: [
       /\bunited kingdom\b/i,
       /\bgreat britain\b/i,
-      /\b(england|scotland|wales|northern ireland|london|manchester|edinburgh|bristol|birmingham|leeds|glasgow|cambridge|oxford)\b/i,
-      /\b(in the uk|uk only|remote uk|remote,\s*uk|based in the? uk|live in the? uk|uk residents?|uk-based|\(uk\)|,\s*uk)\b/i,
+      /\b(england|scotland|wales|northern ireland)\b/i,
+      /\b(in the uk|uk only|remote uk|remote,\s*uk|based in the? uk|live in the? uk|uk residents?|uk-based|\(uk\)|,\s*uk\b|,\s*gb\b)/i,
     ],
   },
   {
     code: 'DE',
     regexes: [
       /\b(germany|deutschland)\b/i,
-      /\b(berlin|munich|münchen|hamburg|frankfurt|stuttgart|cologne|köln|düsseldorf|dusseldorf|bayern|bavaria|baden-württemberg|nordrhein-westfalen|hessen|leipzig|dresden)\b/i,
-      /\b(in germany|germany only|remote germany|based in de)\b/i,
+      /\b(bayern|bavaria|baden-württemberg|nordrhein-westfalen|hessen|sachsen|niedersachsen)\b/i,
+      /\b(in germany|germany only|remote germany|based in de|\(de\)|,\s*de\b)/i,
     ],
   },
   {
     code: 'NL',
     regexes: [
       /\b(netherlands|nederland|the netherlands)\b/i,
-      /\b(amsterdam|rotterdam|utrecht|eindhoven|the hague|den haag|delft|groningen|noord-holland|zuid-holland)\b/i,
-    ],
-  },
-  {
-    code: 'CA',
-    regexes: [
-      /\bcanada\b/i,
-      /\b(toronto|vancouver|montreal|montréal|ottawa|calgary|waterloo|ontario|british columbia|quebec|alberta|nova scotia)\b/i,
-      /\b(in canada|canada only|remote canada|canadian residents?)\b/i,
+      /\b(noord-holland|zuid-holland|noord-brabant|gelderland|overijssel)\b/i,
+      /\b(\(nl\)|,\s*nl\b)/i,
     ],
   },
   {
     code: 'AU',
     regexes: [
       /\baustralia\b/i,
-      /\b(sydney|melbourne|brisbane|perth|adelaide|canberra|new south wales|queensland|tasmania)\b/i,
-      /\b(in australia|australia only|remote australia|australian residents?)\b/i,
+      /\b(new south wales|queensland|tasmania|victoria,\s*au|western australia|south australia)\b/i,
+      /,\s*(?:NSW|VIC|QLD|WA|SA|TAS|ACT|NT)\b/,
+      /\b(in australia|australia only|remote australia|australian residents?|\(au\)|,\s*au\b)/i,
     ],
+  },
+];
+
+const CITY_FALLBACK_PATTERNS = [
+  {
+    code: 'ZA',
+    regex: /\b(johannesburg|cape town|durban|pretoria|stellenbosch|gqeberha|port elizabeth|bloemfontein)\b/i,
+  },
+  {
+    code: 'GB',
+    regex: /\b(london|manchester|edinburgh|bristol|birmingham|leeds|glasgow|cambridge|oxford)\b/i,
+  },
+  {
+    code: 'DE',
+    regex: /\b(berlin|munich|münchen|hamburg|frankfurt|stuttgart|cologne|köln|düsseldorf|dusseldorf|leipzig|dresden)\b/i,
+  },
+  {
+    code: 'NL',
+    regex: /\b(amsterdam|rotterdam|utrecht|eindhoven|the hague|den haag|delft|groningen)\b/i,
+  },
+  {
+    code: 'CA',
+    regex: /\b(toronto|vancouver|montreal|montréal|ottawa|calgary|waterloo)\b/i,
+  },
+  {
+    code: 'AU',
+    regex: /\b(sydney|melbourne|brisbane|perth|adelaide|canberra)\b/i,
   },
   {
     code: 'US',
-    regexes: [
-      /\b(united states|u\.s\.a?\.|usa)\b/i,
-      /\b(san francisco|new york|seattle|austin|boston|chicago|california|texas|washington,\s*dc|massachusetts|colorado)\b/i,
-      /\b(in the us|us only|u\.s\. only|remote us|remote,\s*us|must live in the us|based in the us|us residents?|\(us\)|,\s*us)\b/i,
-    ],
+    regex: /\b(san francisco|new york|seattle|austin|boston|chicago)\b/i,
   },
 ];
 
@@ -303,10 +338,20 @@ export function detectLocationFromText(rawLocation) {
       lower
     ) || lower === 'anywhere' || lower === 'global';
 
+  // Pass 1: Explicit countries, states, and provinces take priority over ambiguous city names
+  // (e.g. "London, Ontario" -> CA, "Cambridge, MA" -> US).
   const detectedCountries = [];
-  for (const entry of COUNTRY_PATTERN_LIST) {
+  for (const entry of EXPLICIT_COUNTRY_OR_REGION_PATTERNS) {
     if (entry.regexes.some((rx) => rx.test(normalized))) {
       detectedCountries.push(entry.code);
+    }
+  }
+  // Pass 2: Fall back to unambiguous city hubs only when no explicit country/state/province matched.
+  if (detectedCountries.length === 0) {
+    for (const entry of CITY_FALLBACK_PATTERNS) {
+      if (entry.regex.test(normalized)) {
+        detectedCountries.push(entry.code);
+      }
     }
   }
 
@@ -487,18 +532,22 @@ export function inferExperienceLevelFromSignals(title, description, explicitLeve
 const KNOWN_SKILL_KEYWORDS = [
   'TypeScript',
   'JavaScript',
+  'React Native',
   'React',
   'Next.js',
   'Node.js',
   'C#',
+  'C++',
   '.NET',
   'ASP.NET',
   'Python',
+  'Django',
   'Java',
   'Golang',
   'Go',
   'Rust',
   'SQL',
+  'NoSQL',
   'PostgreSQL',
   'AWS',
   'Azure',
@@ -529,18 +578,35 @@ const KNOWN_SKILL_KEYWORDS = [
   'DevOps',
 ];
 
+const GO_TECH_CONTEXT_RE =
+  /\bgolang\b|\bgo\s+(?:developer|engineer|programmer|programming|lang|backend|microservices?|services?|apis?|code)\b|\b(?:using|in|with|experience\s+in|proficient\s+in)\s+go(?:\s*[,;/)]|\s+and\s+(?:python|rust|java|typescript|sql|docker|kubernetes))|\b(?:python|rust|java|typescript|c\+\+|c#|node\.?js)\s*[,/&]\s*go\b/i;
+
+const REACT_ENGLISH_VERB_RE =
+  /\breact\s+(?:quickly|calmly|well|promptly|positively|effectively|appropriately|decisively|to|under|with|in)\b/i;
+
+const REACT_TECH_CONTEXT_RE =
+  /\breact\.?js\b|\breact\s+(?:native|developer|engineer|hooks?|components?|redux|router|frontend|ecosystem|1[6-9])\b|\b(?:typescript|javascript|next\.?js|frontend|front-end|redux|tailwind|node\.?js|html|css|skills?)\b[\s\S]{0,80}\breact\b|\breact\b[\s\S]{0,80}\b(?:typescript|javascript|next\.?js|frontend|front-end|redux|tailwind|node\.?js|html|css)\b/i;
+
 export function extractSkillsFromSignals(title, description, tags = []) {
   const skills = new Set();
   for (const tag of tags ?? []) {
     const clean = String(tag).trim();
     if (clean.length >= 2 && clean.length <= 40) skills.add(clean);
   }
-  const text = `${title} ${description ?? ''}`.toLowerCase();
+  const text = `${title} ${description ?? ''}`;
   for (const kw of KNOWN_SKILL_KEYWORDS) {
-    const escaped = kw.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const regex =
-      kw === 'C#' || kw === '.NET' ? new RegExp(escaped, 'i') : new RegExp(`\\b${escaped}\\b`, 'i');
-    if (regex.test(text)) skills.add(kw);
+    if (kw === 'Go') {
+      if (GO_TECH_CONTEXT_RE.test(text)) skills.add('Go');
+    } else if (kw === 'React') {
+      if (
+        !REACT_ENGLISH_VERB_RE.test(text) &&
+        (/\breact\.?js\b/i.test(text) || REACT_TECH_CONTEXT_RE.test(text))
+      ) {
+        skills.add('React');
+      }
+    } else if (textContainsWholeSkill(text, kw)) {
+      skills.add(kw);
+    }
     if (skills.size >= 14) break;
   }
   return Array.from(skills);
@@ -1048,31 +1114,127 @@ export function applyLegitimacyAudit(opportunities) {
   }));
 }
 
+const SKILL_ALIAS_MAP = {
+  js: 'javascript',
+  'javascript': 'javascript',
+  'ecmascript': 'javascript',
+  ts: 'typescript',
+  'typescript': 'typescript',
+  golang: 'go',
+  go: 'go',
+  'go lang': 'go',
+  postgres: 'postgresql',
+  postgresql: 'postgresql',
+  k8s: 'kubernetes',
+  kubernetes: 'kubernetes',
+  node: 'node.js',
+  nodejs: 'node.js',
+  'node.js': 'node.js',
+  nextjs: 'next.js',
+  'next.js': 'next.js',
+  vuejs: 'vue.js',
+  'vue.js': 'vue.js',
+  reactjs: 'react',
+  'react.js': 'react',
+  react: 'react',
+  'react native': 'react native',
+  'c sharp': 'c#',
+  'csharp': 'c#',
+  'c#': 'c#',
+  cpp: 'c++',
+  'c++': 'c++',
+  dotnet: '.net',
+  '.net': '.net',
+  'asp.net core': 'asp.net',
+  'asp.net': 'asp.net',
+  'ms excel': 'excel',
+  'microsoft excel': 'excel',
+  excel: 'excel',
+  'amazon web services': 'aws',
+  aws: 'aws',
+  'microsoft azure': 'azure',
+  azure: 'azure',
+  'google cloud': 'gcp',
+  gcp: 'gcp',
+  'rest api': 'rest apis',
+  'rest apis': 'rest apis',
+  'restful apis': 'rest apis',
+  'tailwind': 'tailwind css',
+  'tailwind css': 'tailwind css',
+};
+
+function canonicalizeSkillName(raw) {
+  const clean = String(raw ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+  return SKILL_ALIAS_MAP[clean] ?? clean;
+}
+
+function getAliasesForCanonicalSkill(canonical) {
+  const aliases = new Set([canonical]);
+  for (const [alias, target] of Object.entries(SKILL_ALIAS_MAP)) {
+    if (target === canonical) aliases.add(alias);
+  }
+  return Array.from(aliases);
+}
+
+function escapeRegExp(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function textContainsWholeSkill(text, skillName) {
+  if (!text || !skillName) return false;
+  const canonical = canonicalizeSkillName(skillName);
+  const candidates = getAliasesForCanonicalSkill(canonical);
+
+  for (const cand of candidates) {
+    if (!cand) continue;
+    if (cand === 'go') {
+      if (GO_TECH_CONTEXT_RE.test(text)) return true;
+      continue;
+    }
+    if (cand === 'react') {
+      if (
+        !REACT_ENGLISH_VERB_RE.test(text) &&
+        /(?<![a-z0-9+#.])react(?:\.?js)?(?![a-z0-9+#.]|\s+native\b)/i.test(text)
+      ) {
+        return true;
+      }
+      continue;
+    }
+    const pattern = new RegExp(
+      `(?<![a-z0-9+#.])${escapeRegExp(cand).replace(/\\ /g, '\\s+')}(?![a-z0-9+#.])`,
+      'i'
+    );
+    if (pattern.test(text)) return true;
+  }
+  return false;
+}
+
 export function computeExplainableMatch(opp, profile) {
   const neutralUnknownFields = [];
   const reasons = [];
   const dimensions = [];
 
-  const profileSkills = (profile.skills ?? []).map((s) => String(s).trim().toLowerCase()).filter(Boolean);
-  const cvLower = `${profile.cvText ?? ''} ${profile.qualification ?? ''} ${(profile.targetRoles ?? []).join(' ')}`.toLowerCase();
-  const oppTextLower = `${opp.title} ${opp.description} ${(opp.requiredSkills ?? []).join(' ')}`.toLowerCase();
+  const profileSkillCanonicals = new Set(
+    (profile.skills ?? []).map((s) => canonicalizeSkillName(s)).filter(Boolean)
+  );
+  const cvTextRaw = `${profile.cvText ?? ''} ${profile.qualification ?? ''} ${(profile.targetRoles ?? []).join(' ')}`;
+  const oppTextRaw = `${opp.title} ${opp.description} ${(opp.requiredSkills ?? []).join(' ')}`;
 
   const matchedSkills = [];
   const missingOrUnlistedSkills = [];
 
   if ((opp.requiredSkills?.length ?? 0) > 0) {
     for (const req of opp.requiredSkills) {
-      const reqLower = req.toLowerCase();
-      const expandedTerms = expandMultilingualQueryTerms(reqLower, profile.targetCountries ?? []);
+      const reqCanonical = canonicalizeSkillName(req);
       const isMatch =
-        profileSkills.some((ps) => ps === reqLower || ps.includes(reqLower) || reqLower.includes(ps)) ||
-        expandedTerms.some((term) => cvLower.includes(term));
+        profileSkillCanonicals.has(reqCanonical) ||
+        textContainsWholeSkill(cvTextRaw, req);
       if (isMatch) matchedSkills.push(req);
       else missingOrUnlistedSkills.push(req);
     }
   } else {
     for (const skill of profile.skills ?? []) {
-      if (oppTextLower.includes(skill.toLowerCase())) matchedSkills.push(skill);
+      if (textContainsWholeSkill(oppTextRaw, skill)) matchedSkills.push(skill);
     }
   }
 

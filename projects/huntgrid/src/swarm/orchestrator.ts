@@ -360,17 +360,19 @@ export class HuntGridSwarmOrchestrator {
 /**
  * Deterministic search & filter pipeline — works completely offline/without AI keys.
  */
-const SEARCH_STOP_WORDS = new Set([
-  'in', 'for', 'the', 'a', 'an', 'of', 'and', 'or', 'to', 'at', 'on', 'with',
-  'by', 'from', 'near', 'job', 'jobs', 'work', 'role', 'roles', 'position', 'positions',
-]);
+function escapeSearchRegex(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 
-function extractMeaningfulQueryTokens(rawQuery: string): string[] {
-  return rawQuery
-    .toLowerCase()
-    .split(/[^a-z0-9#+.]+/i)
-    .map((t) => t.trim())
-    .filter((t) => t.length >= 2 && !SEARCH_STOP_WORDS.has(t));
+function matchesAtWordStart(haystack: string, word: string): boolean {
+  const trimmed = word.trim().toLowerCase();
+  if (!trimmed) return true;
+  const escaped = escapeSearchRegex(trimmed);
+  const startsAlphaNum = /^[a-z0-9]/i.test(trimmed);
+  const rx = startsAlphaNum
+    ? new RegExp(`(?<![a-z0-9])${escaped}`, 'i')
+    : new RegExp(`(?<![a-z0-9+#.])${escaped}`, 'i');
+  return rx.test(haystack);
 }
 
 export function filterAndRankOpportunities(params: {
@@ -379,15 +381,33 @@ export function filterAndRankOpportunities(params: {
   profile: CareerProfile;
 }): Array<{ opportunity: Opportunity; matchScore: number }> {
   const { opportunities, filters, profile } = params;
-  const queryTerms = filters.query.trim()
-    ? expandMultilingualQueryTerms(
-        filters.query,
-        filters.country === 'All' ? undefined : [filters.country]
-      )
+  const trimmedQuery = filters.query.trim();
+  const rawWords = trimmedQuery
+    ? trimmedQuery.toLowerCase().split(/\s+/).filter(Boolean)
     : [];
-  const meaningfulTokens = filters.query.trim()
-    ? extractMeaningfulQueryTokens(filters.query)
-    : [];
+  const targetCountryCodes = filters.country === 'All' ? undefined : [filters.country];
+  // Build per-word synonym alternatives so EVERY user-typed word remains required,
+  // while also allowing exact full-phrase multilingual translations (e.g. "Software Developer" -> "Softwareentwickler").
+  const perWordAlternatives: string[][] = rawWords.map((word) => {
+    const expanded = expandMultilingualQueryTerms(word, targetCountryCodes);
+    return Array.from(new Set([word, ...expanded.map((t) => t.toLowerCase())]));
+  });
+  const fullPhraseTranslations =
+    rawWords.length > 1
+      ? expandMultilingualQueryTerms(trimmedQuery, targetCountryCodes).filter((term) => {
+          const t = term.toLowerCase();
+          if (t === trimmedQuery.toLowerCase()) return false;
+          // Exclude partial single-word echoes of one user word (must be an actual translation)
+          if (rawWords.includes(t)) return false;
+          // Only allow as full-phrase replacement if the entire query matches a known multilingual phrase
+          const singleWordExpansions = new Set(
+            rawWords.flatMap((w) =>
+              expandMultilingualQueryTerms(w, targetCountryCodes).map((x) => x.toLowerCase())
+            )
+          );
+          return !singleWordExpansions.has(t);
+        })
+      : [];
 
   const filtered = opportunities.filter((opp) => {
     if (
@@ -455,16 +475,29 @@ export function filterAndRankOpportunities(params: {
       }
     }
 
-    if (queryTerms.length > 0 || meaningfulTokens.length > 0) {
+    if (rawWords.length > 0) {
       const workModeText = opp.workMode.startsWith('remote')
         ? `remote work from home ${opp.workMode}`
         : opp.workMode;
-      const haystack = `${opp.title} ${opp.organization} ${opp.category} ${opp.description} ${opp.requiredSkills.join(' ')} ${opp.countryName ?? ''} ${opp.region ?? ''} ${opp.city ?? ''} ${workModeText}`.toLowerCase();
-      const matchesExpanded = queryTerms.some((term) => haystack.includes(term));
-      const matchesAllTokens =
-        meaningfulTokens.length > 0 &&
-        meaningfulTokens.every((token) => haystack.includes(token));
-      if (!matchesExpanded && !matchesAllTokens) return false;
+      const haystack = `${opp.title} ${opp.organization} ${opp.category} ${opp.description} ${opp.requiredSkills.join(' ')} ${opp.countryName ?? ''} ${opp.region ?? ''} ${opp.city ?? ''} ${workModeText}`;
+      const matchesAllUserWords = perWordAlternatives.every((alts) =>
+        alts.some((alt) =>
+          alt
+            .split(/\s+/)
+            .filter(Boolean)
+            .every((w) => matchesAtWordStart(haystack, w))
+        )
+      );
+      const matchesTranslatedPhrase =
+        fullPhraseTranslations.length > 0 &&
+        fullPhraseTranslations.some((syn) =>
+          syn
+            .toLowerCase()
+            .split(/\s+/)
+            .filter(Boolean)
+            .every((w) => matchesAtWordStart(haystack, w))
+        );
+      if (!matchesAllUserWords && !matchesTranslatedPhrase) return false;
     }
 
     return true;

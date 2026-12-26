@@ -18,6 +18,10 @@ import {
   verifyProviderKey,
   type DiscoveredModelInfo,
 } from '../services/byokRouter';
+import {
+  clearAiModelMigrationNotice,
+  getAiModelMigrationNotice,
+} from '../services/storage';
 import type {
   AiAgentRole,
   AiControlCenterState,
@@ -102,8 +106,15 @@ export function AiControlCentreView({
   onSaveKeyToServerVault,
   onDeleteKeyFromServerVault,
 }: AiControlCentreViewProps) {
-  const [vaultConsent, setVaultConsent] = useState(false);
-  const [vaultNotice, setVaultNotice] = useState<string | null>(null);
+  const [migrationNotice, setMigrationNotice] = useState<string | null>(() =>
+    getAiModelMigrationNotice()
+  );
+
+  // Server vault props kept on interface for backward compatibility; UI stays hidden in browser-only BYOK mode.
+  void backendHealth;
+  void backendVaultKeys;
+  void onSaveKeyToServerVault;
+  void onDeleteKeyFromServerVault;
   const [revealed, setRevealed] = useState<Record<ByokProvider, boolean>>({
     gemini: false,
     openai: false,
@@ -242,127 +253,34 @@ export function AiControlCentreView({
         </div>
       </Sheet>
 
-      {/* Optional Server Encrypted Vault (AES-256-GCM + scrypt) */}
-      <div style={{ marginTop: '12px' }}>
-        <Sheet ariaLabel="Encrypted Server Background Vault">
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: '8px',
-              marginBottom: '8px',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <Shield size={16} color="var(--jade)" aria-hidden="true" />
-              <h3 style={{ fontSize: '16px', fontWeight: 700 }}>
-                Encrypted Background Vault (Optional Server Mode)
-              </h3>
-            </div>
-            <span className={`badge badge-mono ${backendHealth ? 'badge-emerald' : ''}`}>
-              {backendHealth
-                ? `${backendHealth.vault.encryption.toUpperCase()} · ${backendHealth.vault.keyCount} key(s)`
-                : 'Server Offline'}
-            </span>
-          </div>
-
-          {!backendHealth ? (
-            <p style={{ fontSize: '12.5px', color: 'var(--ink-muted)' }}>
-              Background key storage is not connected on this device yet — your key stays privately in your browser tab.
-            </p>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              <label
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  fontSize: '12.5px',
-                  fontWeight: 600,
-                  cursor: 'pointer',
+      {migrationNotice && (
+        <div style={{ marginTop: '12px' }}>
+          <Sheet subtle ariaLabel="Retired model migration notice">
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '10px',
+                fontSize: '13px',
+                color: 'var(--amber-ink)',
+              }}
+            >
+              <span>{migrationNotice}</span>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => {
+                  clearAiModelMigrationNotice();
+                  setMigrationNotice(null);
                 }}
               >
-                <input
-                  type="checkbox"
-                  checked={vaultConsent}
-                  onChange={(e) => setVaultConsent(e.target.checked)}
-                  style={{ accentColor: 'var(--obsidian)' }}
-                />
-                <span>
-                  I consent to encrypting &amp; storing selected API keys in the local Node SQLite vault (AES-256-GCM)
-                </span>
-              </label>
-
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-                {PROVIDERS.map((prov) => {
-                  const hasBrowserKey = state.keys[prov.id].apiKey.trim().length >= 8;
-                  const stored = backendVaultKeys.find((k) => k.provider === prov.id);
-                  return (
-                    <div
-                      key={prov.id}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        padding: '6px 9px',
-                        borderRadius: 'var(--radius-sm)',
-                        border: '1px solid var(--rule)',
-                        background: 'var(--bg-pure)',
-                        fontSize: '12px',
-                      }}
-                    >
-                      <strong>{prov.label}:</strong>
-                      <span className="mono">
-                        {stored ? `Vault (${stored.keyHint})` : 'Not in vault'}
-                      </span>
-                      {onSaveKeyToServerVault && (
-                        <button
-                          type="button"
-                          className="btn-secondary"
-                          style={{ padding: '3px 7px', fontSize: '11px' }}
-                          disabled={!hasBrowserKey || !vaultConsent}
-                          onClick={async () => {
-                            const res = await onSaveKeyToServerVault(
-                              prov.id,
-                              state.keys[prov.id].apiKey.trim(),
-                              vaultConsent
-                            );
-                            setVaultNotice(
-                              res.ok
-                                ? `Encrypted & stored ${prov.label} key in local SQLite vault.`
-                                : res.error || 'Could not store key in vault.'
-                            );
-                          }}
-                        >
-                          Encrypt &amp; Save
-                        </button>
-                      )}
-                      {stored && onDeleteKeyFromServerVault && (
-                        <button
-                          type="button"
-                          className="btn-secondary"
-                          style={{ padding: '3px 7px', fontSize: '11px' }}
-                          onClick={() => void onDeleteKeyFromServerVault(prov.id)}
-                        >
-                          Remove
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-
-              {vaultNotice && (
-                <div className="mono" style={{ fontSize: '11.5px', color: 'var(--jade)' }}>
-                  {vaultNotice}
-                </div>
-              )}
+                Dismiss
+              </button>
             </div>
-          )}
-        </Sheet>
-      </div>
+          </Sheet>
+        </div>
+      )}
 
       {/* Provider Keys Grid */}
       <div className="grid-3" style={{ marginTop: '14px' }}>

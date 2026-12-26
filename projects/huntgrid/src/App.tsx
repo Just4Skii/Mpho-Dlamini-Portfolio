@@ -90,6 +90,7 @@ import {
 } from './data/demoFixtures';
 import { fetchAllLiveSources } from './integrations/jobs';
 import { SOURCE_REGISTRY } from './integrations/source-registry/registry';
+import { refreshLiveExchangeRates } from './services/currency';
 import {
   clearAiProviderKey,
   deleteCareerProfile,
@@ -459,6 +460,10 @@ export function App() {
     },
     [adzunaCreds.appId, adzunaCreds.appKey, backendHealth, filters.country, filters.query]
   );
+
+  useEffect(() => {
+    void refreshLiveExchangeRates();
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();

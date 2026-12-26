@@ -45,26 +45,82 @@ export interface DiscoveredModelInfo {
 }
 
 export const BYOK_PRIVACY_NOTICE =
-  'Your API keys stay strictly in your browser and are sent only to the AI provider endpoint you choose. Keys default to session-only memory (cleared when this tab closes) unless you explicitly opt in to saving them in localStorage.';
+  'Your API keys stay strictly in your browser and are sent only to the AI provider endpoint you choose. Keys default to tab-only storage (cleared when this tab closes) unless you explicitly opt in to saving them on this device.';
+
+/**
+ * Maps retired/deprecated default model IDs to current recommended replacements
+ * verified against provider documentation (Google AI Studio & OpenAI).
+ */
+export const RETIRED_MODEL_MIGRATIONS: Record<string, string> = {
+  'gemini-2.5-flash': 'gemini-3.5-flash-lite',
+  'gemini-2.5-pro': 'gemini-3.8-flash',
+  'gemini-2.0-flash': 'gemini-3.5-flash-lite',
+  'google/gemini-2.5-flash': 'google/gemini-3.5-flash-lite',
+  'google/gemini-2.5-pro': 'google/gemini-3.8-flash',
+  'google/gemini-2.0-flash': 'google/gemini-3.5-flash-lite',
+  'google/gemini-2.0-flash-001': 'google/gemini-3.5-flash-lite',
+};
+
+export function migrateRetiredModelId(modelId: string): {
+  model: string;
+  migratedFrom: string | null;
+} {
+  const replacement = RETIRED_MODEL_MIGRATIONS[modelId];
+  if (replacement) {
+    return { model: replacement, migratedFrom: modelId };
+  }
+  return { model: modelId, migratedFrom: null };
+}
 
 export const CURATED_PROVIDER_MODELS: Record<ByokProvider, DiscoveredModelInfo[]> = {
   gemini: [
-    { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (Fast & Low Cost)', provider: 'gemini', isRecommended: true },
-    { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro (Deep Reasoning)', provider: 'gemini' },
-    { id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash', provider: 'gemini' },
+    { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (Fast & Low Cost)', provider: 'gemini', isRecommended: true },
+    { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (High Performance)', provider: 'gemini' },
+    { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite (Lightweight)', provider: 'gemini' },
   ],
   openai: [
     { id: 'gpt-4o-mini', label: 'GPT-4o mini (Fast & Economical)', provider: 'openai', isRecommended: true },
     { id: 'gpt-4.1-mini', label: 'GPT-4.1 mini', provider: 'openai' },
     { id: 'gpt-4o', label: 'GPT-4o', provider: 'openai' },
+    { id: 'o4-mini', label: 'o4-mini (Reasoning)', provider: 'openai' },
   ],
   openrouter: [
-    { id: 'google/gemini-2.5-flash', label: 'Google: Gemini 2.5 Flash (via OpenRouter)', provider: 'openrouter', isRecommended: true },
+    { id: 'google/gemini-3.5-flash-lite', label: 'Google: Gemini 3.5 Flash-Lite (via OpenRouter)', provider: 'openrouter', isRecommended: true },
+    { id: 'google/gemini-3.8-flash', label: 'Google: Gemini 3.8 Flash (via OpenRouter)', provider: 'openrouter' },
     { id: 'openai/gpt-4o-mini', label: 'OpenAI: GPT-4o mini (via OpenRouter)', provider: 'openrouter' },
-    { id: 'anthropic/claude-3.5-sonnet', label: 'Anthropic: Claude 3.5 Sonnet (via OpenRouter)', provider: 'openrouter' },
     { id: 'meta-llama/llama-3.3-70b-instruct:free', label: 'Meta: Llama 3.3 70B Instruct (Free Tier)', provider: 'openrouter' },
   ],
 };
+
+/**
+ * Strips personal contact details, ID numbers, and street addresses from CV text
+ * before sending any excerpt to an external AI provider.
+ */
+export function sanitizeCvExcerptForAi(rawText: string): string {
+  if (!rawText) return '';
+  return rawText
+    // Emails
+    .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[email removed]')
+    // 13-digit South African IDs & US SSNs (and explicit ID/Passport labels)
+    .replace(/\b(?:id(?:\s*(?:no|number|#))?|passport(?:\s*(?:no|number|#))?)\s*[:#-]?\s*[A-Z0-9-]{6,18}\b/gi, '[ID removed]')
+    .replace(/\b\d{13}\b/g, '[ID removed]')
+    .replace(/\b\d{3}-\d{2}-\d{4}\b/g, '[ID removed]')
+    // Phone numbers (international +27 82 555 0199 / +44 / +1, local 0xx xxx xxxx, parenthesized)
+    .replace(/(?:\+\d{1,3}[\s.-]?(?:\(0\)\s*)?\(?\d{1,4}\)?|\(?0\d{2}\)?)[\s.-]?\d{3,4}[\s.-]?\d{3,4}\b/g, '[phone removed]')
+    .replace(/\b\d{3}[\s.-]\d{3}[\s.-]\d{4}\b/g, '[phone removed]')
+    // Street addresses (e.g. "35 Lanzerac, 203 Avondale Road", "14 Mkhiwane Crescent", "742 Evergreen Terrace")
+    .replace(
+      /\b\d{1,5}\s+[A-Za-z0-9'.-]+(?:\s+[A-Za-z0-9'.-]+){0,3}\s+(?:road|rd\.?|street|st\.?|avenue|ave\.?|crescent|cres\.?|drive|dr\.?|lane|ln\.?|way|close|cl\.?|boulevard|blvd\.?|terrace|court|ct\.?|place|pl\.?)\b(?:,\s*[A-Za-z\s'-]{2,30})?(?:,?\s*\d{4,5})?/gi,
+      '[address removed]'
+    )
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+}
+
+export function isReasoningModel(model: string): boolean {
+  const slug = model.toLowerCase().replace(/^openai\//, '');
+  return /^(?:o1|o3|o4|gpt-5)(?:[-.]|$)/.test(slug);
+}
 
 export interface AiTaskResult<T> {
   data: T;
@@ -165,7 +221,13 @@ export async function discoverProviderModels(
       if (!res.ok) throw new Error(`OpenAI models HTTP ${res.status}`);
       const json = (await res.json()) as { data?: Array<{ id: string }> };
       const discovered = (json.data ?? [])
-        .filter((m) => /^(gpt-|o1|o3|o4)/.test(m.id))
+        .filter(
+          (m) =>
+            /^(gpt-|o1|o3|o4)/.test(m.id) &&
+            !/realtime|audio|transcribe|tts|whisper|dall-e|embedding|moderation|sora|instruct|search-preview|codex/i.test(
+              m.id
+            )
+        )
         .sort((a, b) => a.id.localeCompare(b.id))
         .slice(0, 25)
         .map((m) => ({
@@ -299,19 +361,35 @@ async function callProviderCompletion(params: {
     headers['X-Title'] = 'HuntGrid Opportunity Intelligence';
   }
 
+  const reasoning = isReasoningModel(model);
+  const requestPayload: Record<string, unknown> = {
+    model,
+    messages: [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userPrompt },
+    ],
+  };
+
+  if (provider === 'openai') {
+    // OpenAI Chat Completions: max_completion_tokens works across GPT-4o, GPT-4.1, o-series, and GPT-5;
+    // reasoning models reject custom temperature values.
+    requestPayload.max_completion_tokens = maxTokens;
+    if (!reasoning) {
+      requestPayload.temperature = temperature;
+    }
+  } else {
+    // OpenRouter unified Chat Completions schema
+    requestPayload.max_tokens = maxTokens;
+    if (!reasoning) {
+      requestPayload.temperature = temperature;
+    }
+  }
+
   const res = await fetch(endpoint, {
     method: 'POST',
     headers,
     signal,
-    body: JSON.stringify({
-      model,
-      messages: [
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: userPrompt },
-      ],
-      temperature,
-      max_tokens: maxTokens,
-    }),
+    body: JSON.stringify(requestPayload),
   });
 
   if (!res.ok) {
@@ -818,6 +896,24 @@ export async function runApplicationIntelligenceSummaryTask(params: {
   });
 }
 
+export function buildCoverLetterAiPrompt(params: {
+  opportunity: Opportunity;
+  profile: CareerProfile;
+  match?: MatchExplanation;
+}): string {
+  const { opportunity, profile, match } = params;
+  const sanitizedCv = sanitizeCvExcerptForAi(profile.cvText.slice(0, 1200));
+  return [
+    `Opportunity: ${opportunity.title} at ${opportunity.organization} (${opportunity.countryName ?? 'Remote'}, ${opportunity.workMode})`,
+    `Required skills: ${opportunity.requiredSkills.join(', ') || 'See description'}`,
+    `Qualification: ${sanitizeCvExcerptForAi(profile.qualification || 'Not provided')}`,
+    `Matched skills: ${match?.matchedSkills.join(', ') || profile.skills.slice(0, 6).join(', ')}`,
+    `Portfolio: ${profile.portfolioUrl || 'Not provided'}`,
+    `CV excerpt (contact details, IDs, and addresses removed):`,
+    sanitizedCv || 'No CV text provided.',
+  ].join('\n');
+}
+
 export async function runCoverLetterTask(params: {
   opportunity: Opportunity;
   profile: CareerProfile;
@@ -836,7 +932,7 @@ export async function runCoverLetterTask(params: {
       ? `I hold / am completing ${profile.qualification}${profile.nqfOrFrameworkLevel ? ` (${profile.nqfOrFrameworkLevel})` : ''}. `
       : '';
     const portfolioLine = profile.portfolioUrl
-      ? `My portfolio and code samples are available at ${profile.portfolioUrl}. `
+      ? `My portfolio and work samples are available at ${profile.portfolioUrl}. `
       : '';
     const contactFooter = [profile.fullName || '[Your Name]', profile.email || '[Your Email]', profile.phone]
       .filter(Boolean)
@@ -861,7 +957,7 @@ ${contactFooter}`;
     temperature: 0.45,
     systemPrompt:
       'Draft a concise, genuine ~130-word cover note tailored to the vacancy. Use ONLY facts present in the candidate profile and listing. Do not fabricate metrics, employers, or credentials. Keep it ready for human review (never claim submission).',
-    userPrompt: `Opportunity: ${opportunity.title} at ${opportunity.organization} (${opportunity.countryName ?? 'Remote'}, ${opportunity.workMode})\nRequired skills: ${opportunity.requiredSkills.join(', ') || 'See description'}\nCandidate: ${profile.fullName || 'Candidate'}\nQualification: ${profile.qualification || 'Not provided'}\nMatched skills: ${match?.matchedSkills.join(', ') || profile.skills.slice(0, 6).join(', ')}\nPortfolio: ${profile.portfolioUrl || 'Not provided'}\nCV excerpt:\n${profile.cvText.slice(0, 1200)}`,
+    userPrompt: buildCoverLetterAiPrompt({ opportunity, profile, match }),
     parseLiveOutput: (rawText) => rawText,
     buildLocalFallback: localDraft,
   });

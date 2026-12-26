@@ -225,6 +225,117 @@ function isPasswordError(err: unknown): boolean {
   return msg.includes('password') || msg.includes('encrypted');
 }
 
+export interface PdfTextItemLike {
+  str?: string;
+  transform?: number[];
+  hasEOL?: boolean;
+}
+
+/**
+ * Reconstructs reading-order lines from PDF text items while keeping two-column
+ * layouts separate (prevents right-column emails/contact info from merging into
+ * left-column degrees/qualifications).
+ */
+export function extractPdfLinesFromItems(items: ReadonlyArray<PdfTextItemLike>): string[] {
+  const positioned = items
+    .filter(
+      (item): item is PdfTextItemLike & { str: string } =>
+        typeof item.str === 'string' && item.str.trim().length > 0
+    )
+    .map((item) => ({
+      str: item.str,
+      x:
+        Array.isArray(item.transform) && Number.isFinite(item.transform[4])
+          ? item.transform[4]
+          : 0,
+      y:
+        Array.isArray(item.transform) && Number.isFinite(item.transform[5])
+          ? item.transform[5]
+          : 0,
+      hasCoords: Array.isArray(item.transform) && item.transform.length >= 6,
+      hasEOL: Boolean(item.hasEOL),
+    }));
+
+  if (positioned.length === 0) return [];
+
+  const withCoords = positioned.filter((p) => p.hasCoords);
+  let splitX: number | null = null;
+  if (withCoords.length >= 4) {
+    const xs = withCoords.map((p) => p.x).sort((a, b) => a - b);
+    const span = xs[xs.length - 1] - xs[0];
+    if (span >= 180) {
+      let maxGap = 0;
+      let gapMid = 0;
+      for (let i = 1; i < xs.length; i += 1) {
+        const gap = xs[i] - xs[i - 1];
+        if (gap > maxGap) {
+          maxGap = gap;
+          gapMid = (xs[i] + xs[i - 1]) / 2;
+        }
+      }
+      if (maxGap >= 110) {
+        const leftCount = withCoords.filter((p) => p.x < gapMid).length;
+        const rightCount = withCoords.length - leftCount;
+        if (leftCount >= 2 && rightCount >= 2) {
+          splitX = gapMid;
+        }
+      }
+    }
+  }
+
+  const buildColumnLines = (colItems: typeof positioned): string[] => {
+    if (colItems.length === 0) return [];
+    const sorted = [...colItems].sort((a, b) => {
+      if (Math.abs(b.y - a.y) > 4) return b.y - a.y;
+      return a.x - b.x;
+    });
+    const out: string[] = [];
+    let currentY = sorted[0].y;
+    let currentLine = '';
+    for (const item of sorted) {
+      const sameRow = Math.abs(item.y - currentY) <= 4;
+      if (!sameRow) {
+        if (currentLine.trim()) out.push(currentLine.trim());
+        currentLine = item.str;
+        currentY = item.y;
+      } else {
+        currentLine +=
+          currentLine && !currentLine.endsWith(' ') && !item.str.startsWith(' ')
+            ? ` ${item.str}`
+            : item.str;
+      }
+      if (item.hasEOL) {
+        if (currentLine.trim()) out.push(currentLine.trim());
+        currentLine = '';
+      }
+    }
+    if (currentLine.trim()) out.push(currentLine.trim());
+    return out;
+  };
+
+  if (splitX !== null) {
+    const leftCol = positioned.filter((p) => p.x < splitX);
+    const rightCol = positioned.filter((p) => p.x >= splitX);
+    return [...buildColumnLines(leftCol), ...buildColumnLines(rightCol)];
+  }
+
+  const lines: string[] = [];
+  let currentLine = '';
+  for (const item of positioned) {
+    const piece = item.str;
+    currentLine +=
+      currentLine && !currentLine.endsWith(' ') && !piece.startsWith(' ')
+        ? ` ${piece}`
+        : piece;
+    if (item.hasEOL) {
+      if (currentLine.trim()) lines.push(currentLine.trim());
+      currentLine = '';
+    }
+  }
+  if (currentLine.trim()) lines.push(currentLine.trim());
+  return lines;
+}
+
 async function extractPdfText(bytes: Uint8Array): Promise<{
   text: string;
   pageCount: number;
@@ -250,25 +361,9 @@ async function extractPdfText(bytes: Uint8Array): Promise<{
     for (let pageNum = 1; pageNum <= pageCount; pageNum += 1) {
       const page = await pdfDoc.getPage(pageNum);
       const textContent = await page.getTextContent();
-      const lines: string[] = [];
-      let currentLine = '';
-
-      for (const item of textContent.items) {
-        if (!('str' in item)) continue;
-        const piece = item.str;
-        if (piece) {
-          currentLine += currentLine && !currentLine.endsWith(' ') && !piece.startsWith(' ')
-            ? ` ${piece}`
-            : piece;
-        }
-        if (item.hasEOL) {
-          if (currentLine.trim()) lines.push(currentLine.trim());
-          currentLine = '';
-        }
-      }
-      if (currentLine.trim()) {
-        lines.push(currentLine.trim());
-      }
+      const lines = extractPdfLinesFromItems(
+        textContent.items as ReadonlyArray<PdfTextItemLike>
+      );
       pageTexts.push(lines.join('\n'));
     }
 
@@ -425,16 +520,33 @@ const SKILL_CATALOG: ReadonlyArray<{ label: string; pattern: RegExp }> = [
   { label: 'ASP.NET Core', pattern: /\basp\.net(?:\s+core)?\b/i },
   { label: '.NET', pattern: /(?:^|[\s,;/|(])\.net(?:\s*(?:core|framework|\d+))?(?=$|[\s,;.)/|])/i },
   { label: 'Entity Framework Core', pattern: /\bentity\s+framework(?:\s+core)?\b/i },
+  // Specific clinical, trade, and framework skills preserved alongside broad categories
+  { label: 'Wound Care', pattern: /\bwound\s+care\b/i },
+  { label: 'Infection Control', pattern: /\binfection\s+(?:control|prevention)\b/i },
+  { label: 'Medication Administration', pattern: /\bmedication\s+administration\b/i },
+  { label: 'Solar PV', pattern: /\bsolar\s+pv\b|\bphotovoltaic\b/i },
+  { label: 'Django', pattern: /\bdjango\b/i },
+  { label: 'Flask', pattern: /\bflask\b/i },
+  { label: 'FastAPI', pattern: /\bfastapi\b/i },
+  { label: 'React Native', pattern: /\breact\s+native\b/i },
   { label: 'TypeScript', pattern: /\btypescript\b/i },
   { label: 'JavaScript', pattern: /\bjavascript\b/i },
-  { label: 'React', pattern: /\breact(?:\.?js)?\b/i },
+  {
+    label: 'React',
+    pattern:
+      /\breact\.?js\b|\b(?:skills?|stack|experience|proficient|frameworks?|built\s+with|using)\b[^.\n]{0,60}\breact\b(?!\s+(?:native|quickly|calmly|well|promptly|positively|effectively|to|under|with|in)\b)|\breact\b(?=\s*[,/|&]\s*(?:typescript|javascript|node|next|redux|html|css|c#|sql|django|python|tailwind))|\b(?:typescript|javascript|node\.?js|next\.?js|redux|tailwind|c#|sql|django|python)\s*[,/|&]\s*react\b(?!\s+native\b)/i,
+  },
   { label: 'Next.js', pattern: /\bnext\.?js\b/i },
   { label: 'Angular', pattern: /\bangular\b/i },
   { label: 'Vue.js', pattern: /\bvue(?:\.?js)?\b/i },
   { label: 'Node.js', pattern: /\bnode\.?js\b/i },
   { label: 'Python', pattern: /\bpython\b/i },
   { label: 'Java', pattern: /\bjava\b(?!script)/i },
-  { label: 'Go', pattern: /\bgolang\b|(?:^|[\s,;/|])go(?:\s+lang)?(?=$|[\s,;.)/|])/i },
+  {
+    label: 'Go',
+    pattern:
+      /\bgolang\b|\bgo\s+(?:developer|engineer|programmer|programming|lang|microservices?|apis?)\b|\b(?:python|rust|java|typescript|c\+\+|c#|node\.?js|docker|kubernetes)\s*[,/|&]\s*go\b/i,
+  },
   { label: 'PHP', pattern: /\bphp\b/i },
   { label: 'HTML5', pattern: /\bhtml5?\b/i },
   { label: 'CSS3', pattern: /\bcss3?\b|\btailwind\b/i },
@@ -533,8 +645,22 @@ export interface ExtractedCvFields {
   summary: string;
 }
 
+const NEGATED_SKILL_CLAUSE_RE =
+  /\b(?:no\s+(?:prior\s+|commercial\s+|professional\s+)?experience\s+(?:with|in)|not\s+(?:familiar|experienced|proficient)\s+(?:with|in)|lack(?:s|ing)?\s+(?:experience\s+(?:with|in)|knowledge\s+of)|without\s+(?:experience\s+(?:with|in)|knowledge\s+of)|never\s+(?:used|worked\s+with)|do\s+not\s+(?:know|have\s+experience\s+(?:with|in))|don't\s+(?:know|have\s+experience\s+(?:with|in)))[^.\n;]{0,120}/gi;
+
+const SUMMARY_SECTION_HEADER_RE =
+  /^(?:summary|profile|professional\s+summary|about(?:\s+me)?|objective|career\s+objective|personal\s+statement)\s*:?$/i;
+
+const OTHER_SECTION_HEADER_RE =
+  /^(?:education|qualifications?|academic\s+background|certifications?|experience|work\s+experience|employment\s+history|skills?|technical\s+skills|languages?|references?|projects?|contact)\s*:?$/i;
+
+const NARRATIVE_PROSE_RE =
+  /\b(?:i\s+am|i\s+have|eager\s+to|seeking\s+a|looking\s+for|passionate\s+about|motivated\s+\w+\s+who)\b/i;
+
 export function extractStructuredCvFields(rawText: string): ExtractedCvFields {
-  const skills = SKILL_CATALOG.filter((entry) => entry.pattern.test(rawText)).map((e) => e.label);
+  // Remove explicitly negated skill statements (e.g. "No experience with Python or AWS")
+  const affirmativeSkillText = rawText.replace(NEGATED_SKILL_CLAUSE_RE, ' ');
+  const skills = SKILL_CATALOG.filter((entry) => entry.pattern.test(affirmativeSkillText)).map((e) => e.label);
   const languages = LANGUAGE_CATALOG.filter((entry) => entry.pattern.test(rawText)).map((e) => e.label);
   const titles = TITLE_CATALOG.filter((entry) => entry.pattern.test(rawText)).map((e) => e.label);
 
@@ -544,7 +670,18 @@ export function extractStructuredCvFields(rawText: string): ExtractedCvFields {
     .filter(Boolean);
 
   const qualifications: string[] = [];
+  let inSummarySection = false;
   for (const line of lines) {
+    if (SUMMARY_SECTION_HEADER_RE.test(line)) {
+      inSummarySection = true;
+      continue;
+    }
+    if (OTHER_SECTION_HEADER_RE.test(line)) {
+      inSummarySection = false;
+      continue;
+    }
+    if (inSummarySection) continue;
+    if (NARRATIVE_PROSE_RE.test(line)) continue;
     if (QUALIFICATION_PATTERN.test(line)) {
       const cleaned = line.replace(/^[-•*]\s*/, '').slice(0, 140);
       if (!qualifications.includes(cleaned)) {

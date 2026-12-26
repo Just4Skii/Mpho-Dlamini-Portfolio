@@ -29,8 +29,116 @@ export const DEFAULT_EXCHANGE_RATES: ExchangeRateSnapshot = {
   },
   rateTimestampIso: '2026-12-23T08:00:00Z',
   disclaimer:
-    'Approximate conversion using indicative reference FX rates (timestamped 2026-12-23 08:00 UTC). Original listing amount and currency always take precedence.',
+    'Approximate conversion using indicative reference FX rates (timestamped 2026-12-23, offline fallback). Original listing amount and currency always take precedence.',
 };
+
+const FX_CACHE_KEY = 'huntgrid_fx_rates_cache_v1';
+const FX_CACHE_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
+const FRANKFURTER_LATEST_URL =
+  'https://api.frankfurter.dev/v1/latest?base=ZAR&symbols=USD,GBP,EUR,CAD,AUD';
+
+let inMemoryExchangeRates: ExchangeRateSnapshot | null = null;
+
+function readCachedExchangeRates(): ExchangeRateSnapshot | null {
+  if (typeof window === 'undefined' || !window.localStorage) return null;
+  try {
+    const raw = window.localStorage.getItem(FX_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as {
+      cachedAtMs?: number;
+      snapshot?: ExchangeRateSnapshot;
+    };
+    if (
+      !parsed?.snapshot ||
+      typeof parsed.cachedAtMs !== 'number' ||
+      Date.now() - parsed.cachedAtMs > FX_CACHE_TTL_MS
+    ) {
+      return null;
+    }
+    return parsed.snapshot;
+  } catch {
+    return null;
+  }
+}
+
+export function getActiveExchangeRates(): ExchangeRateSnapshot {
+  if (inMemoryExchangeRates) return inMemoryExchangeRates;
+  const cached = readCachedExchangeRates();
+  if (cached) {
+    inMemoryExchangeRates = cached;
+    return cached;
+  }
+  return DEFAULT_EXCHANGE_RATES;
+}
+
+/**
+ * Fetches latest European Central Bank reference rates via the free, open-source
+ * Frankfurter API (no API key required, MIT-licensed ECB data), caches them for 12h,
+ * and falls back cleanly to DEFAULT_EXCHANGE_RATES when offline.
+ */
+export async function refreshLiveExchangeRates(
+  fetchImpl: typeof fetch = fetch
+): Promise<ExchangeRateSnapshot> {
+  const cached = readCachedExchangeRates();
+  if (cached) {
+    inMemoryExchangeRates = cached;
+    return cached;
+  }
+
+  try {
+    const res = await fetchImpl(FRANKFURTER_LATEST_URL, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) return DEFAULT_EXCHANGE_RATES;
+    const data = (await res.json()) as {
+      date?: string;
+      rates?: Partial<Record<CurrencyCode, number>>;
+    };
+    const r = data?.rates;
+    if (
+      !r ||
+      !Number.isFinite(r.USD) ||
+      !Number.isFinite(r.GBP) ||
+      !Number.isFinite(r.EUR) ||
+      !Number.isFinite(r.CAD) ||
+      !Number.isFinite(r.AUD) ||
+      (r.USD as number) <= 0
+    ) {
+      return DEFAULT_EXCHANGE_RATES;
+    }
+
+    const rateDate = data.date || new Date().toISOString().slice(0, 10);
+    const snapshot: ExchangeRateSnapshot = {
+      base: 'ZAR',
+      zarPerUnit: {
+        ZAR: 1,
+        USD: 1 / (r.USD as number),
+        GBP: 1 / (r.GBP as number),
+        EUR: 1 / (r.EUR as number),
+        CAD: 1 / (r.CAD as number),
+        AUD: 1 / (r.AUD as number),
+      },
+      rateTimestampIso: `${rateDate}T00:00:00Z`,
+      disclaimer: `Approximate conversion using ECB reference rates via Frankfurter (${rateDate}). Original listing amount and currency always take precedence.`,
+    };
+
+    inMemoryExchangeRates = snapshot;
+    if (typeof window !== 'undefined' && window.localStorage) {
+      try {
+        window.localStorage.setItem(
+          FX_CACHE_KEY,
+          JSON.stringify({ cachedAtMs: Date.now(), snapshot })
+        );
+      } catch {
+        // Ignore storage quota errors
+      }
+    }
+    return snapshot;
+  } catch {
+    return DEFAULT_EXCHANGE_RATES;
+  }
+}
 
 export const CURRENCY_SYMBOLS: Record<CurrencyCode, string> = {
   ZAR: 'R',
@@ -153,7 +261,7 @@ export function formatOriginalCompensation(comp: CompensationData): string {
 export function buildCompensationConversion(
   comp: CompensationData,
   targetCurrency: CurrencyCode,
-  rates: ExchangeRateSnapshot = DEFAULT_EXCHANGE_RATES
+  rates: ExchangeRateSnapshot = getActiveExchangeRates()
 ): CurrencyConversion {
   if (comp.currency === null || (comp.minAmount === null && comp.maxAmount === null)) {
     return {
@@ -214,7 +322,7 @@ export interface FormattedCompensationSummary {
 export function formatCompensationWithConversion(
   comp: CompensationData,
   targetCurrency: CurrencyCode,
-  rates: ExchangeRateSnapshot = DEFAULT_EXCHANGE_RATES
+  rates: ExchangeRateSnapshot = getActiveExchangeRates()
 ): FormattedCompensationSummary {
   const originalText = formatOriginalCompensation(comp);
   if (comp.currency === null || (comp.minAmount === null && comp.maxAmount === null)) {

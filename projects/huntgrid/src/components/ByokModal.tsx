@@ -1,6 +1,10 @@
 import { useState } from 'react';
 import { KeyRound, Shield, Sliders, Trash2, X } from 'lucide-react';
-import { BYOK_PRIVACY_NOTICE, CURATED_PROVIDER_MODELS } from '../services/byokRouter';
+import {
+  BYOK_PRIVACY_NOTICE,
+  CURATED_PROVIDER_MODELS,
+  verifyProviderKey,
+} from '../services/byokRouter';
 import type { AiControlCenterState, AiKeyStorageMode, ByokProvider } from '../types';
 
 export interface ByokModalProps {
@@ -25,6 +29,8 @@ export function ByokModal({
   const [storageMode, setStorageMode] = useState<AiKeyStorageMode>(
     aiState.keys[defaultProvider].storageMode
   );
+  const [testingKey, setTestingKey] = useState(false);
+  const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
 
   const handleProviderChange = (nextProvider: ByokProvider) => {
     setProvider(nextProvider);
@@ -194,6 +200,21 @@ export function ByokModal({
           <span>{BYOK_PRIVACY_NOTICE}</span>
         </div>
 
+        {testResult && (
+          <div
+            style={{
+              fontSize: '12.5px',
+              padding: '8px 10px',
+              borderRadius: 'var(--radius-sm)',
+              border: `1px solid ${testResult.ok ? 'var(--emerald-border)' : 'var(--danger-border)'}`,
+              background: testResult.ok ? 'var(--emerald-soft)' : 'var(--danger-bg)',
+              color: testResult.ok ? 'var(--emerald)' : 'var(--danger-ink)',
+            }}
+          >
+            {testResult.message}
+          </div>
+        )}
+
         <div
           style={{
             display: 'flex',
@@ -203,17 +224,41 @@ export function ByokModal({
             gap: '8px',
           }}
         >
-          <div style={{ display: 'flex', gap: '8px' }}>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={testingKey || apiKey.trim().length < 8}
+              onClick={async () => {
+                setTestingKey(true);
+                setTestResult(null);
+                const res = await verifyProviderKey({
+                  provider,
+                  apiKey: apiKey.trim(),
+                  model,
+                });
+                setTestResult({
+                  ok: res.ok,
+                  message: res.ok
+                    ? `${provider} key verified.`
+                    : res.errorMessage || 'Key verification failed.',
+                });
+                setTestingKey(false);
+              }}
+            >
+              <span>{testingKey ? 'Testing...' : 'Test key'}</span>
+            </button>
             <button
               type="button"
               className="btn-secondary"
               onClick={() => {
                 setApiKey('');
+                setTestResult(null);
                 onClearProviderKey(provider);
               }}
             >
               <Trash2 size={14} aria-hidden="true" />
-              <span>Clear Key</span>
+              <span>Forget key</span>
             </button>
             <button
               type="button"

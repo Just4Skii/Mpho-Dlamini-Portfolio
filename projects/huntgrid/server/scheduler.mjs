@@ -1010,13 +1010,8 @@ export function createDailyHuntScheduler(store, options = {}) {
       rank: idx + 1,
     }));
 
-    let aiBriefingSummary = null;
-    if (allowVaultByok) {
-      const geminiKey = store.decryptKeyInternal(userId, 'gemini');
-      if (geminiKey && curatedItems.length > 0) {
-        aiBriefingSummary = `Consented vault BYOK available for briefing synthesis across ${curatedItems.length} curated matches.`;
-      }
-    }
+    // Background vault BYOK is disabled in browser-only BYOK mode; keep vault table intact.
+    const aiBriefingSummary = null;
 
     stages.push({
       stageNumber: 10,
