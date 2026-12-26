@@ -61,6 +61,7 @@ export const STORAGE_KEYS = {
   syncMeta: 'huntgrid:v1:sync_meta',
   syncSession: 'huntgrid:v1:sync_session',
   syncOfflineQueue: 'huntgrid:v1:sync_offline_queue',
+  cvBuilder: 'huntgrid:v1:cv_builder',
 } as const;
 
 const LEGACY_KEYS = {
@@ -1073,9 +1074,46 @@ export function wipeAllUserData(): void {
 export function deleteCareerProfilesAndHistoryOnly(): void {
   removeKey('local', STORAGE_KEYS.profiles);
   removeKey('local', STORAGE_KEYS.cvFingerprints);
+  removeKey('local', STORAGE_KEYS.cvBuilder);
   removeKey('local', STORAGE_KEYS.searchHistory);
   removeKey('local', STORAGE_KEYS.savedSearches);
   removeKey('local', LEGACY_KEYS.profile);
+}
+
+/* -------------------------------------------------------------------------- */
+/* CV Builder Per-Profile Local Drafts                                        */
+/* -------------------------------------------------------------------------- */
+
+export interface CvBuilderJobDraft {
+  title: string;
+  employer: string;
+  dates: string;
+  duties: string;
+}
+
+export interface CvDraft {
+  experience: string;
+  education: string;
+  summary?: string;
+  references?: string;
+  jobs?: CvBuilderJobDraft[];
+}
+
+export function loadCvDraft(profileId: string): CvDraft {
+  const map = readJson<Record<string, CvDraft>>('local', STORAGE_KEYS.cvBuilder, {});
+  const entry = map[profileId];
+  return {
+    experience: entry?.experience ?? '',
+    education: entry?.education ?? '',
+    summary: entry?.summary ?? '',
+    references: entry?.references ?? '',
+    jobs: Array.isArray(entry?.jobs) ? entry.jobs : undefined,
+  };
+}
+
+export function saveCvDraft(profileId: string, draft: CvDraft): void {
+  const map = readJson<Record<string, CvDraft>>('local', STORAGE_KEYS.cvBuilder, {});
+  writeJson('local', STORAGE_KEYS.cvBuilder, { ...map, [profileId]: draft });
 }
 
 /* -------------------------------------------------------------------------- */
