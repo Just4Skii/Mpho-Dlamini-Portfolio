@@ -1,0 +1,4 @@
+[submodule "projects/huntgrid"]
+	path = projects/huntgrid
+	url = https://github.com/Just4Skii/HuntGrid.git
+	branch = main

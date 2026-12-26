@@ -1,0 +1,53 @@
+name: Sync HuntGrid Submodule & Republish GraffGrid
+
+on:
+  repository_dispatch:
+    types: [huntgrid-updated]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: "huntgrid-submodule-sync"
+  cancel-in-progress: false
+
+jobs:
+  update-submodule:
+    runs-on: ubuntu-latest
+    outputs:
+      updated: ${{ steps.sync.outputs.updated }}
+    steps:
+      - name: Checkout GraffGrid with HuntGrid submodule
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          submodules: recursive
+          persist-credentials: true
+
+      - name: Pull latest HuntGrid main commit into projects/huntgrid
+        id: sync
+        run: |
+          set -e
+          git submodule sync --recursive
+          git submodule update --init --remote --merge projects/huntgrid
+          NEW_SHA=$(git -C projects/huntgrid rev-parse --short HEAD)
+          if git diff --quiet projects/huntgrid; then
+            echo "Submodule projects/huntgrid is already at latest commit (${NEW_SHA})."
+            echo "updated=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git config user.name "graffgrid-sync-bot"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add projects/huntgrid
+          git commit -m "chore(huntgrid): sync projects/huntgrid submodule to ${NEW_SHA}"
+          git pull --rebase origin main
+          git push origin main
+          echo "updated=true" >> "$GITHUB_OUTPUT"
+          echo "Updated projects/huntgrid submodule to ${NEW_SHA}."
+
+  republish-platform:
+    needs: update-submodule
+    if: needs.update-submodule.outputs.updated == 'true' || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/deploy.yml
+    secrets: inherit
