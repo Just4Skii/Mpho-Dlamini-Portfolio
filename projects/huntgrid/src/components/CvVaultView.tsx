@@ -28,6 +28,7 @@ import type {
 } from '../types';
 import { EmptyState, SectionHeader, Sheet } from './ui/EditorialPrimitives';
 import { isCareerProfileConfigured } from '../utils/profileHelpers';
+import { CvBuilder } from './CvBuilder';
 
 export interface CvVaultViewProps {
   profiles: CareerProfile[];
@@ -1182,6 +1183,9 @@ export function CvVaultView({
           />
         </Sheet>
       </div>
+
+      {/* Simple Single-Column Word CV Builder & Download */}
+      <CvBuilder key={activeProfile.id} profile={activeProfile} />
     </div>
   );
 }

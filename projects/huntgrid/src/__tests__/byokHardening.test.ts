@@ -152,9 +152,8 @@ describe('BYOK Hardening: Models, Headers, Request Format, PII Stripping, and Hi
     expect(disc.source).toBe('live-api');
     const [listUrl, listInit] = fetchSpy.mock.calls[0];
     expect(String(listUrl)).not.toContain('key=');
-    expect((listInit?.headers as Record<string, string>)['x-goog-api-key']).toBe(
-      'test-fake-gemini-key-1234'
-    );
+    const listHeaders = (listInit?.headers ?? {}) as Record<string, string>;
+    expect(listHeaders['x-goog-api-key']).toBe('test-fake-gemini-key-1234');
 
     const verify = await verifyProviderKey({
       provider: 'gemini',
@@ -164,9 +163,8 @@ describe('BYOK Hardening: Models, Headers, Request Format, PII Stripping, and Hi
     expect(verify.ok).toBe(true);
     const [genUrl, genInit] = fetchSpy.mock.calls[1];
     expect(String(genUrl)).not.toContain('key=');
-    expect((genInit?.headers as Record<string, string>)['x-goog-api-key']).toBe(
-      'test-fake-gemini-key-1234'
-    );
+    const genHeaders = (genInit?.headers ?? {}) as Record<string, string>;
+    expect(genHeaders['x-goog-api-key']).toBe('test-fake-gemini-key-1234');
   });
 
   it('sends max_completion_tokens for OpenAI and omits temperature for reasoning models like o4-mini', async () => {

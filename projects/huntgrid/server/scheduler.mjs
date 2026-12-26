@@ -784,7 +784,7 @@ export function createDailyHuntScheduler(store, options = {}) {
     profileId = 'default',
     timezone,
     mode = 'server-scheduled',
-    allowVaultByok = false,
+    allowVaultByok: _allowVaultByok = false,
     sourcesToScan,
     now = new Date(),
   } = {}) {
