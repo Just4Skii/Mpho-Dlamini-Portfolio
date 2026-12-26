@@ -64,6 +64,22 @@
         } else {
           l.replace(l.protocol + '//' + l.hostname + (l.port ? ':' + l.port : '') + base + '/?/' + rest.slice(1).replace(/&/g, '~and~') + (l.search ? '&' + l.search.slice(1).replace(/&/g, '~and~') : '') + l.hash);
         }
+      } else if (path.indexOf('/work/trustkhaya') === 0) {
+        var base = repoPrefix + '/work/trustkhaya';
+        var rest = path.slice('/work/trustkhaya'.length);
+        if (rest === '' || rest === '/') {
+          l.replace(l.protocol + '//' + l.hostname + (l.port ? ':' + l.port : '') + base + '/');
+        } else {
+          l.replace(l.protocol + '//' + l.hostname + (l.port ? ':' + l.port : '') + base + '/?/' + rest.slice(1).replace(/&/g, '~and~') + (l.search ? '&' + l.search.slice(1).replace(/&/g, '~and~') : '') + l.hash);
+        }
+      } else if (path.indexOf('/work/huntgrid') === 0) {
+        var base = repoPrefix + '/work/huntgrid';
+        var rest = path.slice('/work/huntgrid'.length);
+        if (rest === '' || rest === '/') {
+          l.replace(l.protocol + '//' + l.hostname + (l.port ? ':' + l.port : '') + base + '/');
+        } else {
+          l.replace(l.protocol + '//' + l.hostname + (l.port ? ':' + l.port : '') + base + '/?/' + rest.slice(1).replace(/&/g, '~and~') + (l.search ? '&' + l.search.slice(1).replace(/&/g, '~and~') : '') + l.hash);
+        }
       } else if (/^/work/eyes-on-fire/app(/|$)/.test(path)) {
         l.replace(l.protocol + '//' + l.hostname + (l.port ? ':' + l.port : '') + repoPrefix + '/work/eyes-on-fire/app/');
       } else if (/^/work/(atelier|reechme|westown|mandarin|fixed-funding|smart-skii-mer|eyes-on-fire)(/|$)/.test(path)) {
