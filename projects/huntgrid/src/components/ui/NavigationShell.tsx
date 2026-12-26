@@ -4,6 +4,7 @@ import {
   Calendar,
   ChevronDown,
   Cloud,
+  Compass,
   Database,
   FileText,
   KeyRound,
@@ -17,6 +18,7 @@ import {
 
 export type HuntGridNavRoute =
   | 'discover'
+  | 'about'
   | 'daily-hunt'
   | 'scavenger'
   | 'tracker'
@@ -101,6 +103,7 @@ export function NavigationShell({
   ];
 
   const moreRouteItems: NavItemConfig[] = [
+    { id: 'about', label: 'How it works', shortLabel: 'About', icon: Compass },
     { id: 'scavenger', label: 'Assistant', shortLabel: 'Assistant', icon: MessageSquareText },
     { id: 'sources', label: 'Sources', shortLabel: 'Sources', icon: Database },
     { id: 'ai-control', label: 'AI Settings', shortLabel: 'AI', icon: Sliders },

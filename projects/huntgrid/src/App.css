@@ -156,15 +156,265 @@
   gap: 10px;
 }
 
-.cobalt-profile-select {
-  min-height: 44px;
-  border: 1.5px solid rgba(199, 218, 210, 0.55);
-  background: rgba(255, 255, 255, 0.96);
-  border-radius: var(--radius);
-  padding: 6px 12px;
-  font-size: 14.5px;
+.hero-about-link {
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(118, 255, 202, 0.35);
+  color: #76ffca;
+  border-radius: 999px;
+  padding: 5px 13px;
+  font-size: 13.5px;
   font-weight: 700;
+  cursor: pointer;
+  min-height: 34px;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.hero-about-link:hover,
+.hero-about-link:focus-visible {
+  background: rgba(58, 242, 168, 0.18);
+  border-color: #3af2a8;
+  outline: none;
+}
+
+/* Custom Accessible Career Profile Switcher (Zero Native OS Select) */
+.profile-context-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid var(--rule);
+  font-size: 14px;
   color: var(--ink);
+}
+
+.profile-context-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.profile-context-icon {
+  color: var(--canopy-mid);
+  flex-shrink: 0;
+}
+
+.profile-context-hint {
+  color: var(--ink-secondary);
+}
+
+.profile-status-pill {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: rgba(16, 185, 129, 0.12);
+  color: var(--canopy-deep);
+  border: 1px solid rgba(16, 185, 129, 0.28);
+}
+
+.profile-context-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.profile-trigger-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 6px 13px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--border-strong);
+  background: #ffffff;
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease, box-shadow 140ms ease;
+}
+
+.profile-trigger-btn:hover {
+  border-color: var(--canopy-mid);
+  background: var(--bg-tint);
+}
+
+.profile-trigger-btn:focus-visible {
+  outline: 2px solid var(--canopy-mid);
+  outline-offset: 2px;
+}
+
+.profile-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: min(360px, calc(100vw - 32px));
+  background: #ffffff;
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: 0 18px 42px rgba(7, 33, 26, 0.16);
+  z-index: 60;
+  overflow: hidden;
+  outline: none;
+}
+
+.profile-popover-intro {
+  padding: 12px 14px 10px;
+  border-bottom: 1px solid var(--rule-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--bg-tint);
+}
+
+.profile-popover-intro strong {
+  font-size: 13.5px;
+  color: var(--ink);
+}
+
+.profile-popover-intro span {
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+
+.profile-group {
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.profile-group + .profile-group {
+  border-top: 1px solid var(--rule-subtle);
+}
+
+.profile-group-heading {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+
+.profile-option {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  color: var(--ink);
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.profile-option:hover,
+.profile-option.focused {
+  background: var(--bg-tint);
+  border-color: var(--rule);
+}
+
+.profile-option.selected {
+  background: #0b2620;
+  color: #f4f7f5;
+  border-color: #0b2620;
+}
+
+.profile-option-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.profile-option-label {
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.profile-option-meta {
+  font-size: 12px;
+  color: var(--ink-secondary);
+}
+
+.profile-option.selected .profile-option-meta {
+  color: #a9d9c8;
+}
+
+.profile-option-check {
+  color: #3af2a8;
+  flex-shrink: 0;
+}
+
+.profile-popover-footer {
+  padding: 8px;
+  border-top: 1px solid var(--rule-subtle);
+  background: var(--bg-tint);
+}
+
+.profile-manage-btn {
+  width: 100%;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: #ffffff;
+  color: var(--canopy-deep);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.profile-manage-btn:hover {
+  background: var(--emerald-soft);
+  border-color: var(--canopy-mid);
+}
+
+.landing-step-badge {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 15px;
+  background: #0b2620;
+  color: #3af2a8;
+  margin-bottom: 10px;
+}
+
+@media (max-width: 640px) {
+  .profile-popover {
+    left: 0;
+    right: 0;
+    width: 100%;
+  }
 }
 
 /* Oversized Frosted Birch Search Bar + Glacier Dew Search Button */

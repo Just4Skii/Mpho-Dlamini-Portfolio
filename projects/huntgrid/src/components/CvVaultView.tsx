@@ -3,6 +3,7 @@ import {
   Accessibility,
   AlertTriangle,
   CheckCircle2,
+  Copy,
   Download,
   FileText,
   Lock,
@@ -26,6 +27,7 @@ import type {
   WorkMode,
 } from '../types';
 import { EmptyState, SectionHeader, Sheet } from './ui/EditorialPrimitives';
+import { isCareerProfileConfigured } from '../utils/profileHelpers';
 
 export interface CvVaultViewProps {
   profiles: CareerProfile[];
@@ -33,6 +35,7 @@ export interface CvVaultViewProps {
   onSelectProfile: (id: string) => void;
   onUpdateProfile: (profile: CareerProfile) => void;
   onCreateProfile: (kind: CareerProfileKind, label: string) => void;
+  onDuplicateProfile?: (profile: CareerProfile) => void;
   onDeleteProfile: (id: string) => void;
   onExportAllJson: () => void;
   onWipeAllData: () => void;
@@ -60,6 +63,7 @@ export function CvVaultView({
   onSelectProfile,
   onUpdateProfile,
   onCreateProfile,
+  onDuplicateProfile,
   onDeleteProfile,
   onExportAllJson,
   onWipeAllData,
@@ -76,6 +80,7 @@ export function CvVaultView({
   const [newProfileKind, setNewProfileKind] = useState<CareerProfileKind>('general');
   const [newProfileLabel, setNewProfileLabel] = useState('');
   const [confirmWipe, setConfirmWipe] = useState(false);
+  const [confirmDeleteProfile, setConfirmDeleteProfile] = useState(false);
 
   if (!activeProfile) {
     return (
@@ -234,17 +239,32 @@ export function CvVaultView({
           }}
         >
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
-            {profiles.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                className={`chip ${p.id === activeProfile.id ? 'active' : ''}`}
-                onClick={() => onSelectProfile(p.id)}
-              >
-                <FileText size={12} aria-hidden="true" />
-                <span>{p.label}</span>
-              </button>
-            ))}
+            {profiles.map((p) => {
+              const configured = isCareerProfileConfigured(p);
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  className={`chip ${p.id === activeProfile.id ? 'active' : ''}`}
+                  onClick={() => {
+                    setConfirmDeleteProfile(false);
+                    onSelectProfile(p.id);
+                  }}
+                >
+                  <FileText size={12} aria-hidden="true" />
+                  <span>{p.label}</span>
+                  <span
+                    style={{
+                      fontSize: '11px',
+                      opacity: 0.78,
+                      marginLeft: '2px',
+                    }}
+                  >
+                    ({p.cvFileName ? 'CV' : configured ? 'Saved' : 'Template'})
+                  </span>
+                </button>
+              );
+            })}
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
@@ -311,7 +331,7 @@ export function CvVaultView({
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             <label className="btn-primary" style={{ cursor: 'pointer' }}>
               <Upload size={14} aria-hidden="true" />
               <span>{parsing ? 'Parsing Document...' : 'Choose CV File'}</span>
@@ -327,15 +347,46 @@ export function CvVaultView({
                 }}
               />
             </label>
-            {profiles.length > 1 && (
+            {onDuplicateProfile && (
               <button
                 type="button"
                 className="btn-secondary"
-                onClick={() => onDeleteProfile(activeProfile.id)}
+                onClick={() => onDuplicateProfile(activeProfile)}
+              >
+                <Copy size={14} aria-hidden="true" />
+                <span>Duplicate Profile</span>
+              </button>
+            )}
+            {profiles.length > 1 && !confirmDeleteProfile && (
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setConfirmDeleteProfile(true)}
               >
                 <Trash2 size={14} aria-hidden="true" />
                 <span>Delete Profile</span>
               </button>
+            )}
+            {profiles.length > 1 && confirmDeleteProfile && (
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                <button
+                  type="button"
+                  className="btn-accent"
+                  onClick={() => {
+                    onDeleteProfile(activeProfile.id);
+                    setConfirmDeleteProfile(false);
+                  }}
+                >
+                  Confirm Delete
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => setConfirmDeleteProfile(false)}
+                >
+                  Cancel
+                </button>
+              </div>
             )}
           </div>
         </div>

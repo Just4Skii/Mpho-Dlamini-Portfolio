@@ -76,6 +76,11 @@ import {
   NavigationShell,
   type HuntGridNavRoute,
 } from './components/ui/NavigationShell';
+import { ProfileSwitcherPopover } from './components/ui/ProfileSwitcherPopover';
+
+const LandingView = lazy(() =>
+  import('./components/LandingView').then((m) => ({ default: m.LandingView }))
+);
 import { COUNTRIES } from './config/countries';
 import {
   DEFAULT_FILTER_STATE,
@@ -160,6 +165,7 @@ type QuickLensId =
 
 const VALID_ROUTES: HuntGridNavRoute[] = [
   'discover',
+  'about',
   'daily-hunt',
   'scavenger',
   'tracker',
@@ -744,6 +750,29 @@ export function App() {
       signedInEmail={authSession?.user.email ?? null}
       onOpenAccountSync={() => setShowAccountSync(true)}
     >
+      {/* 0. ABOUT / HOW HUNTGRID WORKS LANDING PAGE */}
+      {activeRoute === 'about' && (
+        <Suspense
+          fallback={
+            <div className="page-container">
+              <Sheet>
+                <p className="mono" style={{ fontSize: '12.5px' }}>
+                  Loading overview...
+                </p>
+              </Sheet>
+            </div>
+          }
+        >
+          <LandingView
+            totalActiveOpportunities={allAuditedOpportunities.length}
+            onStartSearching={() => setActiveRoute('discover')}
+            onOpenMyCv={() => setActiveRoute('vault')}
+            onOpenSources={() => setActiveRoute('sources')}
+            onOpenAiSettings={() => setActiveRoute('ai-control')}
+          />
+        </Suspense>
+      )}
+
       {/* 1. DISCOVER WORKBENCH */}
       {activeRoute === 'discover' && (
         <>
@@ -759,26 +788,13 @@ export function App() {
                 <div className="trust-caption">
                   <span>Zero Paywalls · Free for everyone</span>
                   <span aria-hidden="true">·</span>
-                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-                    <span>My CV:</span>
-                    <select
-                      aria-label="Active Career Profile for CV matching"
-                      className="cobalt-profile-select"
-                      value={activeProfile.id}
-                      onChange={(e) =>
-                        handleUpdatePreferences({
-                          ...preferences,
-                          activeProfileId: e.target.value,
-                        })
-                      }
-                    >
-                      {profiles.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  <button
+                    type="button"
+                    className="hero-about-link"
+                    onClick={() => setActiveRoute('about')}
+                  >
+                    How HuntGrid works
+                  </button>
                 </div>
               </div>
 
@@ -946,10 +962,22 @@ export function App() {
                   <span>
                     {isLoadingLive ? (
                       <strong>Looking for open jobs and bursaries...</strong>
+                    ) : rankedDiscoveryResults.length === 0 && allAuditedOpportunities.length > 0 ? (
+                      <>
+                        <strong className="tabular">0</strong> matching results ·{' '}
+                        <strong className="tabular">{allAuditedOpportunities.length}</strong>{' '}
+                        active across HuntGrid
+                      </>
+                    ) : rankedDiscoveryResults.length < allAuditedOpportunities.length ? (
+                      <>
+                        Showing <strong className="tabular">{rankedDiscoveryResults.length}</strong>{' '}
+                        of <strong className="tabular">{allAuditedOpportunities.length}</strong>{' '}
+                        active opportunities — updated today
+                      </>
                     ) : (
                       <>
                         <strong className="tabular">{allAuditedOpportunities.length}</strong>{' '}
-                        open listings — updated today
+                        open opportunities — updated today
                       </>
                     )}
                   </span>
@@ -974,6 +1002,18 @@ export function App() {
                   </button>
                 </div>
               </div>
+
+              <ProfileSwitcherPopover
+                profiles={profiles}
+                activeProfile={activeProfile}
+                onSelectProfile={(profileId) =>
+                  handleUpdatePreferences({
+                    ...preferences,
+                    activeProfileId: profileId,
+                  })
+                }
+                onOpenMyCv={() => setActiveRoute('vault')}
+              />
             </div>
           </section>
 
@@ -1059,8 +1099,12 @@ export function App() {
             ) : rankedDiscoveryResults.length === 0 ? (
               <EmptyState
                 icon={<Search size={22} />}
-                title="No jobs or bursaries match your search"
-                description="Try clearing a filter, choosing Any country, or adding a job link yourself under Check sources."
+                title="No jobs or bursaries match your current filters"
+                description={
+                  allAuditedOpportunities.length > 0
+                    ? `${allAuditedOpportunities.length} opportunities are available across HuntGrid, but none match your current filters. Try clearing your category or country filter, or add a listing link manually.`
+                    : 'No live listings are loaded yet. Check live sources or add a job or bursary link manually.'
+                }
                 action={
                   <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', justifyContent: 'center' }}>
                     <button
@@ -1076,8 +1120,21 @@ export function App() {
                         setLensMode('all');
                       }}
                     >
-                      Show all open jobs
+                      {allAuditedOpportunities.length > 0
+                        ? `Show all ${allAuditedOpportunities.length} opportunities`
+                        : 'Clear all filters'}
                     </button>
+                    {filters.country !== 'All' && (
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() =>
+                          setFilters((f) => ({ ...f, country: 'All', region: 'All' }))
+                        }
+                      >
+                        Try Any country
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="btn-secondary"
@@ -1338,6 +1395,18 @@ export function App() {
               saveCareerProfiles(nextList);
               setProfiles(nextList);
               handleUpdatePreferences({ ...preferences, activeProfileId: created.id });
+            }}
+            onDuplicateProfile={(sourceProfile) => {
+              const copy = {
+                ...sourceProfile,
+                id: `profile-${Date.now().toString(36)}`,
+                label: `${sourceProfile.label} (Copy)`,
+                updatedAtIso: new Date().toISOString(),
+              };
+              const nextList = [...profiles, copy];
+              saveCareerProfiles(nextList);
+              setProfiles(nextList);
+              handleUpdatePreferences({ ...preferences, activeProfileId: copy.id });
             }}
             onDeleteProfile={(id) => {
               const nextList = deleteCareerProfile(id);
